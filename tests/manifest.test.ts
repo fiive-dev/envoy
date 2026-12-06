@@ -45,7 +45,7 @@ describe('manifests', () => {
     for (const manifest of [firefox, chrome]) {
       expect(JSON.stringify(manifest)).not.toMatch(/localhost|127\.0\.0\.1/);
     }
-    expect(manifestFor('firefox', 'development').host_permissions).toEqual(expect.arrayContaining(DEV_HOSTS));
+    expect(manifestFor('firefox', 'development').host_permissions).toEqual([...CODE_HOSTS.map((h) => `https://${h}/*`), ...DEV_HOSTS]);
   });
 
   it('asks only for storage and activeTab', () => {

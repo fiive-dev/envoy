@@ -18,8 +18,9 @@ function deps(replies: Record<string, () => Response | Promise<Response>>) {
       return reply();
     },
     storage: {
-      get: async (key) => (store.has(key) ? { [key]: store.get(key) } : {}),
+      get: async (key) => (key === null ? Object.fromEntries(store) : store.has(key) ? { [key]: store.get(key) } : {}),
       set: async (items) => { for (const [k, v] of Object.entries(items)) store.set(k, v); },
+      remove: async (keys) => { for (const k of keys) store.delete(k); },
     },
     now: () => now,
     client: 'envoy/0.1.0',
@@ -32,10 +33,10 @@ const page = (code: string) =>
   `<html><body><div><textarea readonly data-marker-content="">${code}</textarea></div></body></html>`;
 
 describe('codeBehind', () => {
-  it('[#24 E1] reads a pobb.in paste page\'s code, identifying itself', async () => {
+  it('[#24 E1] reads a pobb.in paste page\'s code and keeps the link as its code source', async () => {
     const { d, calls } = deps({ 'https://pobb.in/AbCdEf123': () => new Response(page(CODE)) });
-    expect(await codeBehind('https://pobb.in/AbCdEf123', d)).toEqual({ ok: true, code: CODE });
-    expect(calls[0]!.init).toMatchObject({ headers: { 'X-Client': 'envoy/0.1.0' }, credentials: 'omit' });
+    expect(await codeBehind('https://pobb.in/AbCdEf123', d)).toEqual({ ok: true, code: CODE, codeSource: 'https://pobb.in/AbCdEf123' });
+    expect(calls[0]!.init).toMatchObject({ headers: { 'X-Client': 'envoy/0.1.0' }, credentials: 'omit', redirect: 'error' });
   });
 
   it('[#24 E2] fetches each link once while its cached code is fresh', async () => {
@@ -68,7 +69,7 @@ describe('codeBehind', () => {
       { ok: false, reason: 'no PoB code there' },
       { ok: false, reason: 'no PoB code there' },
       { ok: false, reason: "couldn't reach poedb.tw" },
-      { ok: true, code: CODE },
+      { ok: true, code: CODE, codeSource: 'https://maxroll.gg/poe/pob/fine' },
     ]);
   });
 
@@ -80,6 +81,31 @@ describe('codeBehind', () => {
     expect(calls).toEqual([]);
   });
 
+  it('refuses a reply that came from another site, or over http', async () => {
+    const moved = (url: string) => () => { const r = new Response(CODE); Object.defineProperty(r, 'url', { value: url }); return r; };
+    const { d } = deps({
+      'https://api.pob.codes/a/raw': moved('https://evil.example/a'),
+      'https://api.pob.codes/b/raw': moved('http://api.pob.codes/b/raw'),
+    });
+    expect(await codeBehind('https://pob.codes/b/a', d)).toEqual({ ok: false, reason: 'api.pob.codes sent envoy to another site' });
+    expect(await codeBehind('https://pob.codes/b/b', d)).toEqual({ ok: false, reason: 'api.pob.codes sent envoy to another site' });
+  });
+
+  it('stops reading a reply that is too large', async () => {
+    const { d } = deps({ 'https://api.pob.codes/big/raw': () => new Response('e'.repeat(8_000_001)) });
+    expect(await codeBehind('https://pob.codes/b/big', d)).toEqual({ ok: false, reason: 'the reply was too large' });
+  });
+
+  it('keeps at most 100 cached codes, newest first', async () => {
+    const replies: Record<string, () => Response> = {};
+    for (let i = 0; i < 105; i++) replies[`https://api.pob.codes/c${i}/raw`] = () => new Response(CODE);
+    const { d, store } = deps(replies);
+    for (let i = 0; i < 105; i++) { d.advance(1); await codeBehind(`https://pob.codes/b/c${i}`, d); }
+    expect(store.size).toBe(100);
+    expect(store.has('code:https://pob.codes/b/c0')).toBe(false);
+    expect(store.has('code:https://pob.codes/b/c104')).toBe(true);
+  });
+
   it('[#24 E5] keeps a finished fetch for a popup that closed and opened again', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
@@ -88,7 +114,7 @@ describe('codeBehind', () => {
     release();
     await first;
     expect(store.size).toBe(1);
-    expect(await codeBehind('https://pobb.in/Slow12345', d)).toEqual({ ok: true, code: CODE });
+    expect(await codeBehind('https://pobb.in/Slow12345', d)).toMatchObject({ ok: true, code: CODE });
     expect(calls).toHaveLength(1);
   });
 
@@ -99,7 +125,7 @@ describe('codeBehind', () => {
     up = true;
     expect((await codeBehind('https://pob.codes/b/flaky', d)).ok).toBe(false);
     d.advance(60_000);
-    expect(await codeBehind('https://pob.codes/b/flaky', d)).toEqual({ ok: true, code: CODE });
+    expect(await codeBehind('https://pob.codes/b/flaky', d)).toMatchObject({ ok: true, code: CODE });
     expect(calls).toHaveLength(2);
   });
 });
@@ -117,7 +143,7 @@ describe('sources', () => {
   });
 
   it('prunes cached codes past their time', async () => {
-    const remove = vi.fn(async () => {});
+    const remove = vi.fn(async (_keys: string[]) => {});
     await pruneCodes({ get: async () => ({ 'code:a': { at: 0 }, 'code:b': { at: CODE_TTL }, other: 1 }), remove }, CODE_TTL + 1);
     expect(remove).toHaveBeenCalledWith(['code:a']);
   });

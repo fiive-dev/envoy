@@ -24,6 +24,8 @@ export default defineBackground(() => {
       });
     }
   });
-  browser.runtime.onStartup.addListener(() => { pruneCodes(browser.storage.local, Date.now()).catch(() => {}); });
+  const prune = () => { pruneCodes(browser.storage.local, Date.now()).catch(() => {}); };
+  browser.runtime.onStartup.addListener(prune);
+  browser.runtime.onInstalled.addListener(prune);
   browser.tabs.onRemoved.addListener((tabId) => { forgetTab(browser, tabId).catch(() => {}); });
 });
