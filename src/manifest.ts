@@ -1,6 +1,8 @@
 // What goes into each browser's manifest. Kept out of wxt.config.ts so tests
 // can check it without running a build.
 
+import { CODE_HOSTS } from './core/sources';
+
 /** Permanent once Mozilla signs the add-on: changing it makes a new add-on. */
 export const FIREFOX_ADDON_ID = 'envoy@fiive.dev';
 
@@ -11,7 +13,8 @@ export type Browser = 'firefox' | 'chrome';
 export type Mode = 'development' | 'production';
 
 export function manifestFor(browser: Browser, mode: Mode) {
-  const hosts: string[] = [];
+  // Where the background fetches the code behind a paste link.
+  const hosts: string[] = CODE_HOSTS.map((h) => `https://${h}/*`);
   if (mode === 'development') hosts.push(...DEV_HOSTS);
 
   return {
@@ -19,7 +22,7 @@ export function manifestFor(browser: Browser, mode: Mode) {
     description:
       'Finds Path of Building codes on PoE guide pages and opens their loadouts in your preferred viewer.',
     permissions: ['storage', 'activeTab'],
-    ...(hosts.length ? { host_permissions: hosts } : {}),
+    host_permissions: hosts,
     action: { default_title: 'envoy' },
     ...(browser === 'firefox'
       ? {
