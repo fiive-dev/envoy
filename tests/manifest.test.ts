@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV_HOSTS, FIREFOX_ADDON_ID, manifestFor } from '../src/manifest';
+import { GUIDE_SITES } from '../src/sites';
 
 // Builds the real extension once per browser and mode, into a temp folder.
 function built(browser: 'firefox' | 'chrome', mode: 'production' | 'development') {
@@ -49,5 +50,13 @@ describe('manifests', () => {
   it('asks only for storage and activeTab', () => {
     expect(firefox.permissions).toEqual(['storage', 'activeTab']);
     expect(chrome.permissions).toEqual(['storage', 'activeTab']);
+  });
+
+  it('[#23 E6] runs the content script only on the guide sites', () => {
+    for (const manifest of [firefox, chrome]) {
+      expect(manifest.content_scripts).toHaveLength(1);
+      expect([...manifest.content_scripts[0].matches].sort()).toEqual([...GUIDE_SITES].sort());
+    }
+    expect(JSON.stringify(firefox)).not.toMatch(/<all_urls>|\*:\/\/\*\//);
   });
 });
