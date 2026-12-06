@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+	<Build level="92" targetVersion="3_0" bandit="None" className="Witch" ascendClassName="Elementalist" mainSocketGroup="1" viewMode="TREE" characterLevelAutoMode="false">
+		<PlayerStat stat="Life" value="4210"/>
+	</Build>
+	<Tree activeSpec="3">
+		<Spec title="Leveling · Act 1-5 {1}" treeVersion="3_30" classId="3" ascendClassId="2" secondaryAscendClassId="0" masteryEffects="" nodes="54447,4709,36634">
+			<URL>https://www.pathofexile.com/passive-skill-tree/3.30.0/AAAABgMCAAAEZYxL1Lc=</URL>
+			<Sockets/>
+		</Spec>
+		<Spec title="Leveling · Act 6-10 {2}" treeVersion="3_30" classId="3" ascendClassId="2" secondaryAscendClassId="0" masteryEffects="" nodes="54447,4709,36634,21435">
+			<URL>
+				https://www.pathofexile.com/fullscreen-passive-skill-tree/3.30.0/AAAABgMCAAAEZYxL1LdTuw==
+			</URL>
+			<Sockets/>
+		</Spec>
+		<Spec title="Mapping &amp; Bossing {3}" treeVersion="3_30" classId="3" ascendClassId="2" secondaryAscendClassId="0" masteryEffects="" nodes="54447,4709,36634,21435,6230">
+			<URL>https://www.pathofexile.com/passive-skill-tree/3.30.0/AAAABgMCAAAEZYxL1LdTuxhW</URL>
+			<Sockets/>
+		</Spec>
+	</Tree>
+	<Items activeItemSet="2" useSecondWeaponSet="false">
+		<Item id="1">Rarity: NORMAL
+Driftwood Wand</Item>
+		<ItemSet id="1" title="Leveling {1,2}" useSecondWeaponSet="false">
+			<Slot name="Weapon 1" itemId="1"/>
+		</ItemSet>
+		<ItemSet id="2" title="Endgame {3}" useSecondWeaponSet="false">
+			<Slot name="Weapon 1" itemId="1"/>
+		</ItemSet>
+	</Items>
+	<Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+		<SkillSet id="1" title="All">
+			<Skill enabled="true" mainActiveSkill="1" slot="Weapon 1">
+				<Gem nameSpec="Arc" skillId="Arc" level="20" quality="0" enabled="true"/>
+			</Skill>
+		</SkillSet>
+	</Skills>
+	<Notes>Made-up test build.</Notes>
+	<Config/>
+</PathOfBuilding>
