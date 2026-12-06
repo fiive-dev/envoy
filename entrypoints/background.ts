@@ -1,6 +1,7 @@
 import { forgetTab, recordFinds } from '../src/found-store';
 import { codeBehind, pruneCodes } from '../src/code-fetcher';
-import { isCodeBehindMessage, isFoundMessage } from '../src/messages';
+import { isCodeBehindMessage, isFoundMessage, isUploadMessage } from '../src/messages';
+import { uploadToPobbin } from '../src/uploader';
 
 export default defineBackground(() => {
   // Stateless on purpose: Firefox runs this as an event page and Chrome as a
@@ -25,6 +26,15 @@ export default defineBackground(() => {
     }
   });
   const prune = () => { pruneCodes(browser.storage.local, Date.now()).catch(() => {}); };
+  browser.runtime.onMessage.addListener((message, sender) => {
+    // Uploads come only from the extension's own pages, after a click there.
+    if (isUploadMessage(message) && sender.id === browser.runtime.id && !sender.tab) {
+      return uploadToPobbin(
+        { code: message.code, creditPage: message.creditPage },
+        { fetch: (url, init) => fetch(url, init), storage: browser.storage.local, client: `envoy/${browser.runtime.getManifest().version}` },
+      );
+    }
+  });
   browser.runtime.onStartup.addListener(prune);
   browser.runtime.onInstalled.addListener(prune);
   browser.tabs.onRemoved.addListener((tabId) => { forgetTab(browser, tabId).catch(() => {}); });

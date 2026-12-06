@@ -7,7 +7,7 @@ import { existingLink, viewerById, viewersFor, type Viewer } from './viewers';
 export type PopupBuild =
   | { state: 'loading'; link: string }
   | { state: 'failed'; link?: string; reason: string }
-  | { state: 'ready'; build: BuildContent; code: string; codeSource?: string; from: string };
+  | { state: 'ready'; build: BuildContent; code: string; codeSource?: string; from: string; uploads?: Record<string, string> };
 
 export interface Choice {
   build: number;
@@ -51,7 +51,7 @@ export function actionFor(builds: PopupBuild[], choice: Choice): Action {
   const loadout = b.build.loadouts[choice.loadout]!;
   if (!viewer.supports(b.build, loadout)) return { label: `${viewer.name} can't open this`, href: null, upload: false };
   if (viewer.upload) {
-    const link = existingLink(viewer, b.codeSource);
+    const link = existingLink(viewer, b.codeSource) ?? b.uploads?.[viewer.id] ?? null;
     return link
       ? { label: `Open in ${viewer.name}`, href: link, upload: false }
       : { label: `Upload to ${viewer.name} & open`, href: null, upload: true, note: 'Uploading makes a public page anyone with the link can see.' };

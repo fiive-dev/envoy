@@ -4,9 +4,12 @@
 import { readCode } from './core/build';
 import type { FoundRef, PageFinds } from './core/find';
 import type { Fetched } from './code-fetcher';
+import type { UploadRequest, Uploaded } from './uploader';
 import { actionFor, settle, type Action, type Choice, type PopupBuild } from './popup-model';
 
 export const LAST_VIEWER = 'lastViewer';
+/** Whether uploads credit the guide page (on unless switched off). */
+export const CREDIT = 'credit';
 
 export interface PopupDeps {
   /** The finds for the tab the popup belongs to. */
@@ -14,12 +17,25 @@ export interface PopupDeps {
   codeBehind(link: string): Promise<Fetched | null>;
   getLocal(key: string): Promise<unknown>;
   setLocal(key: string, value: unknown): Promise<void>;
+  upload(req: UploadRequest): Promise<Uploaded | null>;
+  /** A finished upload of this request, from the background's cache. */
+  uploadedLink(req: UploadRequest): Promise<string | null>;
   openTab(url: string): Promise<void>;
   close(): void;
 }
 
+/** A failed upload, with everything needed to report or retry it. */
+export interface Failure {
+  reason: string;
+  details: string;
+  code: string;
+}
+
 export interface PopupState {
   pageTitle: string;
+  pageUrl: string;
+  credit: boolean;
+  failure?: Failure;
   builds: PopupBuild[];
   choice: Choice | null;
   action: Action | null;
@@ -28,7 +44,7 @@ export interface PopupState {
 }
 
 export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) {
-  const state: PopupState = { pageTitle: '', builds: [], choice: null, action: null };
+  const state: PopupState = { pageTitle: '', pageUrl: '', credit: true, builds: [], choice: null, action: null };
   // What the user picked themselves; fallbacks never overwrite it.
   const want: Partial<Choice> = {};
   let lastViewer: string | undefined;
@@ -40,6 +56,16 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
     state.action = state.choice ? actionFor(state.builds, state.choice) : null;
     onChange(state);
   };
+
+  const requestFor = (code: string): UploadRequest => ({ code, creditPage: state.credit ? state.pageUrl : undefined });
+
+  /** Picks up uploads finished earlier, e.g. by a popup that was closed mid-upload. */
+  async function checkUploads(i: number) {
+    const b = state.builds[i];
+    if (b?.state !== 'ready') return;
+    const link = await deps.uploadedLink(requestFor(b.code)).catch(() => null);
+    b.uploads = link ? { ...b.uploads, pobbin: link } : {};
+  }
 
   async function resolve(ref: FoundRef, i: number) {
     let code = ref.code;
@@ -57,14 +83,17 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
     state.builds[i] = read.ok
       ? { state: 'ready', build: read.build, code: code!, codeSource, from: ref.code ? 'on this page' : new URL(ref.link!).host }
       : { state: 'failed', link: ref.link, reason: read.reason };
+    await checkUploads(i);
     update();
   }
 
   return {
     state,
     async start() {
-      const [finds, stored] = await Promise.all([deps.finds(), deps.getLocal(LAST_VIEWER)]);
+      const [finds, stored, credit] = await Promise.all([deps.finds(), deps.getLocal(LAST_VIEWER), deps.getLocal(CREDIT)]);
       lastViewer = typeof stored === 'string' ? stored : undefined;
+      state.credit = credit !== false;
+      state.pageUrl = finds?.url ?? '';
       state.pageTitle = finds?.title ?? '';
       const refs = finds?.builds ?? [];
       state.builds = refs.map((r): PopupBuild => ({ state: 'loading', link: r.link ?? 'this page' }));
@@ -76,20 +105,52 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
       if (change.loadout !== undefined) want.loadout = change.loadout;
       if (change.viewer !== undefined) want.viewer = change.viewer;
       state.error = undefined;
+      state.failure = undefined;
+      update();
+    },
+    async setCredit(on: boolean) {
+      state.credit = on;
+      await deps.setLocal(CREDIT, on);
+      await Promise.all(state.builds.map((_, i) => checkUploads(i)));
       update();
     },
     async go() {
       const { choice, action } = state;
       if (!choice || !action || state.busy) return;
+      const b = state.builds[choice.build];
+      if (b?.state !== 'ready') return;
+      let href = action.href;
+      state.failure = undefined;
       if (action.upload) {
-        state.error = 'Uploading is not built yet.';
-        return update();
+        state.busy = 'Uploading to pobb.in…';
+        update();
+        const req = requestFor(b.code);
+        const done = await deps.upload(req).catch(() => null);
+        if (!done || !done.ok) {
+          state.busy = undefined;
+          state.failure = {
+            reason: done?.reason ?? 'envoy could not start the upload',
+            details: [
+              'Viewer: pobb.in',
+              done?.sentTo && `Sent to: ${done.sentTo}`,
+              done?.status && `Status: ${done.status}`,
+              `Build: ${b.build.game}, ${b.build.loadouts.length} loadouts, code ${b.code.length} characters`,
+              `Found: ${b.from}`,
+              `Credit line: ${req.creditPage ? 'on' : 'off'}`,
+              `Reply: ${done?.reply ?? '(none)'}`,
+            ].filter(Boolean).join('\n'),
+            code: b.code,
+          };
+          return update();
+        }
+        b.uploads = { ...b.uploads, pobbin: done.link };
+        href = done.link;
       }
-      if (!action.href) return;
+      if (!href) return;
       state.busy = 'Opening…';
       update();
       await deps.setLocal(LAST_VIEWER, choice.viewer);
-      await deps.openTab(action.href);
+      await deps.openTab(href);
       deps.close();
     },
   };
