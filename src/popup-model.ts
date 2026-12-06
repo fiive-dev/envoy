@@ -21,6 +21,8 @@ export interface Action {
   href: string | null;
   /** Needs an upload first (handled by the background). */
   upload: boolean;
+  /** The credit choice applies (an upload viewer, not a link the build came from). */
+  credit?: boolean;
   note?: string;
 }
 
@@ -51,10 +53,12 @@ export function actionFor(builds: PopupBuild[], choice: Choice): Action {
   const loadout = b.build.loadouts[choice.loadout]!;
   if (!viewer.supports(b.build, loadout)) return { label: `${viewer.name} can't open this`, href: null, upload: false };
   if (viewer.upload) {
-    const link = existingLink(viewer, b.codeSource) ?? b.uploads?.[viewer.id] ?? null;
-    return link
-      ? { label: `Open in ${viewer.name}`, href: link, upload: false }
-      : { label: `Upload to ${viewer.name} & open`, href: null, upload: true, note: 'Uploading makes a public page anyone with the link can see.' };
+    const source = existingLink(viewer, b.codeSource);
+    if (source) return { label: `Open in ${viewer.name}`, href: source, upload: false };
+    const uploaded = b.uploads?.[viewer.id];
+    return uploaded
+      ? { label: `Open in ${viewer.name}`, href: uploaded, upload: false, credit: true }
+      : { label: `Upload to ${viewer.name} & open`, href: null, upload: true, credit: true, note: 'Uploading makes a public page anyone with the link can see.' };
   }
   return { label: `Open ${loadout.title} in ${viewer.name}`, href: viewer.linkFor?.(loadout) ?? null, upload: false };
 }

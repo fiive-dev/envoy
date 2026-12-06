@@ -24,6 +24,8 @@ export function manifestFor(browser: Browser, mode: Mode) {
     permissions: ['storage', 'activeTab'],
     host_permissions: hosts,
     action: { default_title: 'envoy' },
+    // Chrome returns a listener's promise to the sender from 148 on.
+    ...(browser === 'chrome' ? { minimum_chrome_version: '148' } : {}),
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {

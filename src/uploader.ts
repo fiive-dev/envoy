@@ -4,7 +4,7 @@
 // the paste id. Results are cached per uploaded code.
 
 import { decodeCode, encodeCode } from './core/code';
-import { withCredit } from './core/credit';
+import { creditAddress, withCredit } from './core/credit';
 
 export interface UploadRequest {
   code: string;
@@ -22,6 +22,8 @@ export interface UploaderDeps {
   client: string;
 }
 
+interface Saved { result: Extract<Uploaded, { ok: true }>; at: number }
+
 export const POBBIN_UPLOAD = 'https://pobb.in/pob/';
 const MAX_REPLY = 10_000;
 
@@ -31,7 +33,17 @@ async function sha256(text: string) {
 }
 
 /** Storage key for an upload, so the popup can find a finished one. */
-export const uploadKey = async (req: UploadRequest) => `upload:pobbin:${await sha256(`${req.creditPage ?? ''}\n${req.code}`)}`;
+export const uploadKey = async (req: UploadRequest) => {
+  const credit = req.creditPage ? creditAddress(req.creditPage) ?? '' : '';
+  return `upload:pobbin:${await sha256(`${credit}\n${req.code}`)}`;
+};
+
+/** A finished upload of this request, if the background has one saved. */
+export async function cachedUpload(req: UploadRequest, storage: Pick<UploaderDeps['storage'], 'get'>): Promise<string | null> {
+  const key = await uploadKey(req);
+  const done = (await storage.get(key))[key] as Saved | undefined;
+  return done?.result.ok ? done.result.link : null;
+}
 
 /** A link pobb.in sent back, only if it's on pobb.in itself. */
 export function pobbinLink(reply: string): string | null {
@@ -54,15 +66,15 @@ export async function uploadToPobbin(req: UploadRequest, deps: UploaderDeps): Pr
   const running = inFlight.get(key);
   if (running) return running;
   const job = (async (): Promise<Uploaded> => {
-    const cached = (await deps.storage.get(key))[key] as Uploaded | undefined;
-    if (cached?.ok) return cached;
+    const cached = await cachedUpload(req, deps.storage);
+    if (cached) return { ok: true, link: cached };
 
     let code = req.code;
     if (req.creditPage) {
       try {
         code = await encodeCode(withCredit(await decodeCode(req.code), req.creditPage));
-      } catch {
-        return { ok: false, reason: 'the build could not be read to add the credit line', sentTo: POBBIN_UPLOAD };
+      } catch (e) {
+        return { ok: false, reason: `the credit line could not be added${e instanceof Error && e.message ? `: ${e.message}` : ''}`, sentTo: POBBIN_UPLOAD };
       }
     }
 
@@ -89,9 +101,8 @@ export async function uploadToPobbin(req: UploadRequest, deps: UploaderDeps): Pr
     }
     const link = pobbinLink(reply);
     if (!link) return { ok: false, reason: 'pobb.in sent a reply envoy does not understand', status: res.status, reply, sentTo: POBBIN_UPLOAD };
-    const done: Uploaded = { ok: true, link };
-    await deps.storage.set({ [key]: done });
-    return done;
+    await deps.storage.set({ [key]: { result: { ok: true, link }, at: Date.now() } satisfies Saved });
+    return { ok: true, link };
   })().finally(() => inFlight.delete(key));
   inFlight.set(key, job);
   return job;

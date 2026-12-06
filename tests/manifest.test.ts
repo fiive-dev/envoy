@@ -39,6 +39,8 @@ describe('manifests', () => {
       gecko_android: { strict_min_version: '142.0' },
     });
     expect(chrome.browser_specific_settings).toBeUndefined();
+    expect(chrome.minimum_chrome_version).toBe('148');
+    expect(firefox.minimum_chrome_version).toBeUndefined();
   });
 
   it('[#21 E3] keeps localhost out of release builds, and lets dev builds use it', () => {

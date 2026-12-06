@@ -1,7 +1,7 @@
 import { findsFor } from '../../src/found-store';
 import type { Fetched } from '../../src/code-fetcher';
 import type { CodeBehindMessage, UploadMessage } from '../../src/messages';
-import { uploadKey, type Uploaded } from '../../src/uploader';
+import { cachedUpload, type Uploaded } from '../../src/uploader';
 import { createPopup } from '../../src/popup-controller';
 import { render } from '../../src/popup-view';
 
@@ -17,11 +17,7 @@ const popup = createPopup(
     },
     codeBehind: (link) => browser.runtime.sendMessage({ type: 'code-behind', link } satisfies CodeBehindMessage) as Promise<Fetched | null>,
     upload: (req) => browser.runtime.sendMessage({ type: 'upload', ...req } satisfies UploadMessage) as Promise<Uploaded | null>,
-    async uploadedLink(req) {
-      const key = await uploadKey(req);
-      const done = (await browser.storage.local.get(key))[key] as Uploaded | undefined;
-      return done?.ok ? done.link : null;
-    },
+    uploadedLink: (req) => cachedUpload(req, browser.storage.local),
     getLocal: async (key) => (await browser.storage.local.get(key))[key],
     setLocal: (key, value) => browser.storage.local.set({ [key]: value }),
     openTab: async (url) => { await browser.tabs.create({ url }); },

@@ -59,11 +59,14 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
 
   const requestFor = (code: string): UploadRequest => ({ code, creditPage: state.credit ? state.pageUrl : undefined });
 
+  let creditTurn = 0;
   /** Picks up uploads finished earlier, e.g. by a popup that was closed mid-upload. */
   async function checkUploads(i: number) {
     const b = state.builds[i];
     if (b?.state !== 'ready') return;
+    const turn = creditTurn;
     const link = await deps.uploadedLink(requestFor(b.code)).catch(() => null);
+    if (turn !== creditTurn) return; // the credit was switched again meanwhile
     b.uploads = link ? { ...b.uploads, pobbin: link } : {};
   }
 
@@ -110,6 +113,8 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
     },
     async setCredit(on: boolean) {
       state.credit = on;
+      state.failure = undefined;
+      creditTurn++;
       await deps.setLocal(CREDIT, on);
       await Promise.all(state.builds.map((_, i) => checkUploads(i)));
       update();

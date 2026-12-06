@@ -80,7 +80,7 @@ export function render(root: HTMLElement, s: ViewState, on: Handlers) {
     go.addEventListener('click', () => on.go());
     out.push(go);
     if (a.note) out.push(h('p', { class: 'muted' }, a.note));
-    if (a.upload) {
+    if (a.credit) {
       const box = h('input', { type: 'checkbox', id: 'credit', checked: s.credit });
       box.addEventListener('change', () => on.setCredit(box.checked));
       out.push(h('label', { class: 'muted credit', for: 'credit' }, box, 'Credit this page (address only) in the build\'s notes'));

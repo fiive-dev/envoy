@@ -7,6 +7,7 @@ import { actionFor, settle, type PopupBuild } from './popup-model';
 import { render, type ViewState } from './popup-view';
 import { createPopup, CREDIT, LAST_VIEWER, type PopupDeps } from './popup-controller';
 import type { Fetched } from './code-fetcher';
+import { cachedUpload, uploadToPobbin } from './uploader';
 
 const fixture = (name: string) => readFileSync(join(__dirname, '../fixtures/pob', name), 'utf8');
 let poe1: BuildContent;
@@ -243,10 +244,24 @@ describe('popup uploads', () => {
   });
 
   it('[#26 E5] a reopened popup shows the link from an upload that finished after it closed', async () => {
-    const { deps } = setup({ uploadedLink: async (req) => (req.code === CODE1 ? 'https://pobb.in/Done12345' : null) });
-    const popup = createPopup(deps, () => {});
-    await popup.start();
-    expect(popup.state.action).toEqual({ label: 'Open in pobb.in', href: 'https://pobb.in/Done12345', upload: false });
+    // The background's upload saves its result; the next popup reads it back the same way main.ts does.
+    const store = new Map<string, unknown>();
+    const storage = {
+      get: async (k: string) => (store.has(k) ? { [k]: store.get(k) } : {}),
+      set: async (items: Record<string, unknown>) => { for (const [k, v] of Object.entries(items)) store.set(k, v); },
+    };
+    const background = { fetch: async () => new Response('Done12345'), storage, client: 'envoy/test' };
+    let closedPopupsUpload!: Promise<unknown>;
+    const first = setup({ upload: (req) => (closedPopupsUpload = uploadToPobbin(req, background)) as never });
+    const closed = createPopup(first.deps, () => {});
+    await closed.start();
+    void closed.go(); // the popup closes before the reply comes back
+    await closedPopupsUpload;
+
+    const { deps } = setup({ uploadedLink: (req) => cachedUpload(req, storage) });
+    const reopened = createPopup(deps, () => {});
+    await reopened.start();
+    expect(reopened.state.action).toMatchObject({ label: 'Open in pobb.in', href: 'https://pobb.in/Done12345', upload: false });
   });
 
   it('[#26 E6] shows a failed upload in full, with copy buttons, and opens nothing', async () => {

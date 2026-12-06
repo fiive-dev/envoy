@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decodeCode } from './core/code';
-import { creditAddress, withCredit } from './core/credit';
+import { creditAddress, CreditError, withCredit } from './core/credit';
 import { readBuildXml } from './core/build';
 import { POBBIN_UPLOAD, uploadKey, uploadToPobbin, type UploaderDeps } from './uploader';
 
@@ -75,8 +75,15 @@ describe('uploadToPobbin', () => {
     expect(await uploadToPobbin({ code: CODE }, d)).toEqual({ ok: true, link: 'https://pobb.in/AbCdEf123' });
   });
 
-  it('keeps one upload per build and credit choice', async () => {
+  it('keeps one upload per build and credited address', async () => {
     expect(await uploadKey({ code: CODE })).not.toBe(await uploadKey({ code: CODE, creditPage: 'https://a.example/' }));
+    expect(await uploadKey({ code: CODE, creditPage: 'https://a.example/g?ref=1' })).toBe(await uploadKey({ code: CODE, creditPage: 'https://a.example/g#gear' }));
+  });
+
+  it('fails rather than upload without the credit the reader expects', async () => {
+    const { d, sent } = deps(() => new Response('AbCdEf123'));
+    expect(await uploadToPobbin({ code: CODE, creditPage: 'about:blank' }, d)).toMatchObject({ ok: false, reason: expect.stringMatching(/^the credit line could not be added/) });
+    expect(sent).toEqual([]);
   });
 });
 
@@ -87,6 +94,16 @@ describe('credit line', () => {
     expect(withCredit('<PathOfBuilding></PathOfBuilding>', page)).toBe('<PathOfBuilding><Notes>Shared via envoy from https://example.com/g</Notes>\n</PathOfBuilding>');
     const once = withCredit('<PathOfBuilding><Notes>hi</Notes></PathOfBuilding>', page);
     expect(withCredit(once, page)).toBe(once);
+  });
+
+  it('adds the line inside CDATA notes as plain text', () => {
+    const xml = withCredit('<PathOfBuilding><Notes><![CDATA[a & b]]></Notes></PathOfBuilding>', 'https://e.example/g');
+    expect(xml).toBe('<PathOfBuilding><Notes><![CDATA[a & b\n\nShared via envoy from https://e.example/g]]></Notes></PathOfBuilding>');
+    expect(readBuildXml(xml).ok).toBe(true);
+  });
+
+  it('refuses a build with nowhere to put notes', () => {
+    expect(() => withCredit('<Other/>', 'https://e.example/g')).toThrow(CreditError);
   });
 
   it('escapes the address and refuses odd schemes', () => {
