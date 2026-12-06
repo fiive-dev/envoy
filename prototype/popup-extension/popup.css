@@ -1,0 +1,27 @@
+/* PROTOTYPE styles */
+body { width: 380px; min-height: 200px; margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #e8e2d9; background: #1d1a17; padding-bottom: 48px; }
+#app { padding: 10px; }
+h1 { font-size: 14px; margin: 0 0 2px; }
+.muted { color: #9c9185; font-size: 12px; }
+.err { color: #ff8a7a; }
+button { font: inherit; cursor: pointer; border-radius: 4px; border: 1px solid #5a4f43; background: #2c2723; color: inherit; padding: 3px 8px; }
+button.primary { background: #b5651d; border-color: #b5651d; color: #fff; font-weight: 600; padding: 8px 12px; width: 100%; }
+button:disabled { opacity: .5; cursor: default; }
+select { font: inherit; background: #2c2723; color: inherit; border: 1px solid #5a4f43; border-radius: 4px; padding: 4px; width: 100%; }
+.build { border: 1px solid #3a332d; border-radius: 6px; padding: 8px; margin-bottom: 10px; }
+.build-head { display: flex; justify-content: space-between; gap: 8px; align-items: start; margin-bottom: 6px; }
+.row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-top: 1px solid #2e2924; }
+.row .title { flex: 1; }
+.row.active .title::after { content: ' ★'; color: #b5651d; }
+.field { margin: 8px 0; }
+.field label { display: block; font-size: 11px; text-transform: uppercase; color: #9c9185; margin-bottom: 2px; }
+.chips { display: flex; gap: 4px; overflow-x: auto; padding: 4px 0 8px; }
+.chip { white-space: nowrap; border-radius: 12px; padding: 3px 10px; }
+.chip.sel { background: #b5651d; border-color: #b5651d; color: #fff; }
+.card { background: #26221e; border-radius: 6px; padding: 8px; }
+.stack { display: grid; gap: 6px; margin-top: 8px; }
+.toast { margin-top: 8px; padding: 6px; background: #2f3a2a; border-radius: 4px; }
+#state { margin: 0 10px; color: #9c9185; }
+#state pre { white-space: pre-wrap; word-break: break-all; font-size: 10px; max-height: 160px; overflow: auto; }
+#switcher { position: fixed; bottom: 6px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: #fff; color: #000; border-radius: 999px; padding: 3px 6px; box-shadow: 0 2px 8px rgba(0,0,0,.5); font-size: 12px; }
+#switcher button { background: #eee; color: #000; border: 0; border-radius: 999px; padding: 2px 8px; }
