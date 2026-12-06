@@ -1,0 +1,60 @@
+// What the popup shows, worked out without the DOM so it can be tested.
+
+import type { BuildContent } from './core/build';
+import { existingLink, viewerById, viewersFor, type Viewer } from './viewers';
+
+/** One found build as the popup knows it so far. */
+export type PopupBuild =
+  | { state: 'loading'; link: string }
+  | { state: 'failed'; link?: string; reason: string }
+  | { state: 'ready'; build: BuildContent; code: string; codeSource?: string; from: string };
+
+export interface Choice {
+  build: number;
+  loadout: number;
+  viewer: string;
+}
+
+export interface Action {
+  label: string;
+  /** Opens this link when clicked; null means the button is disabled. */
+  href: string | null;
+  /** Needs an upload first (handled by the background). */
+  upload: boolean;
+  note?: string;
+}
+
+export const ready = (builds: PopupBuild[]) =>
+  builds.flatMap((b, i) => (b.state === 'ready' ? [{ b, i }] : []));
+
+/** Picks a valid choice: keeps what it can, else the active loadout and the last viewer used. */
+export function settle(builds: PopupBuild[], choice: Partial<Choice>, lastViewer: string | undefined): Choice | null {
+  const usable = ready(builds);
+  if (!usable.length) return null;
+  const build = usable.some((u) => u.i === choice.build) ? choice.build! : usable[0]!.i;
+  const b = builds[build] as Extract<PopupBuild, { state: 'ready' }>;
+  const loadouts = b.build.loadouts;
+  if (!loadouts.length) return null;
+  const loadout =
+    choice.loadout !== undefined && choice.loadout < loadouts.length
+      ? choice.loadout
+      : Math.max(0, loadouts.findIndex((l) => l.active));
+  const offered = viewersFor(b.build, loadouts[loadout]!).map((v) => v.id);
+  const viewer = [choice.viewer, lastViewer].find((v) => v && offered.includes(v as never)) ?? offered[0] ?? '';
+  return { build, loadout, viewer };
+}
+
+export function actionFor(builds: PopupBuild[], choice: Choice): Action {
+  const b = builds[choice.build];
+  const viewer: Viewer | undefined = viewerById(choice.viewer);
+  if (!b || b.state !== 'ready' || !viewer) return { label: 'Nothing to open', href: null, upload: false };
+  const loadout = b.build.loadouts[choice.loadout]!;
+  if (!viewer.supports(b.build, loadout)) return { label: `${viewer.name} can't open this`, href: null, upload: false };
+  if (viewer.upload) {
+    const link = existingLink(viewer, b.codeSource);
+    return link
+      ? { label: `Open in ${viewer.name}`, href: link, upload: false }
+      : { label: `Upload to ${viewer.name} & open`, href: null, upload: true, note: 'Uploading makes a public page anyone with the link can see.' };
+  }
+  return { label: `Open ${loadout.title} in ${viewer.name}`, href: viewer.linkFor?.(loadout) ?? null, upload: false };
+}

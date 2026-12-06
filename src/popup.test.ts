@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { readCode, readBuildXml, type BuildContent } from './core/build';
+import { actionFor, settle, type PopupBuild } from './popup-model';
+import { render, type ViewState } from './popup-view';
+
+const fixture = (name: string) => readFileSync(join(__dirname, '../fixtures/pob', name), 'utf8');
+let poe1: BuildContent;
+let poe2: BuildContent;
+beforeAll(async () => {
+  const a = await readCode(fixture('poe1-three-loadouts.code'));
+  const b = await readCode(fixture('poe2-two-loadouts.code'));
+  if (!a.ok || !b.ok) throw new Error('fixtures');
+  poe1 = a.build;
+  poe2 = b.build;
+});
+
+const ready = (build: BuildContent, codeSource?: string): PopupBuild => ({ state: 'ready', build, code: 'eN…', codeSource, from: 'on this page' });
+
+function shown(s: Partial<ViewState>) {
+  const root = document.createElement('main');
+  const builds = s.builds ?? [];
+  const choice = settle(builds, {}, undefined);
+  render(root, { pageTitle: '', builds, choice, action: choice && actionFor(builds, choice), ...s }, { choose: vi.fn(), go: vi.fn() });
+  return root;
+}
+
+describe('popup', () => {
+  it('[#25 E1] lists loadouts by title and opens the chosen one\'s official link', () => {
+    const builds = [ready(poe1)];
+    const root = shown({ builds });
+    expect([...root.querySelectorAll('#pick-loadout option')].map((o) => o.textContent)).toEqual([
+      'Leveling · Act 1-5',
+      'Leveling · Act 6-10',
+      'Mapping & Bossing (active in PoB)',
+    ]);
+    const choice = settle(builds, { loadout: 1, viewer: 'official' }, undefined)!;
+    expect(actionFor(builds, choice)).toMatchObject({
+      label: 'Open Leveling · Act 6-10 in Official tree',
+      href: 'https://www.pathofexile.com/fullscreen-passive-skill-tree/3.30.0/AAAABgMCAAAEZYxL1LdTuw==',
+    });
+  });
+
+  it('[#25 E2] opens poeplanner with the chosen loadout\'s tree code', () => {
+    const builds = [ready(poe1)];
+    const choice = settle(builds, { loadout: 0, viewer: 'poeplanner' }, undefined)!;
+    expect(actionFor(builds, choice).href).toBe('https://poeplanner.com/AAAABgMCAAAEZYxL1Lc=');
+  });
+
+  it('[#25 E3] offers a PoE2 build only upload viewers', () => {
+    const root = shown({ builds: [ready(poe2)] });
+    expect([...root.querySelectorAll('#pick-viewer option')].map((o) => o.getAttribute('value'))).toEqual(['pobbin']);
+  });
+
+  it('[#25 E4] shows a title with HTML in it as plain text', () => {
+    const r = readBuildXml('<PathOfBuilding><Tree><Spec title="&lt;img src=x onerror=alert(1)&gt;"/></Tree></PathOfBuilding>');
+    if (!r.ok) throw new Error(r.reason);
+    const root = shown({ builds: [ready(r.build)] });
+    expect(root.querySelector('img')).toBeNull();
+    expect(root.querySelector('#pick-loadout option')!.textContent).toBe('<img src=x onerror=alert(1)> (active in PoB)');
+  });
+
+  it('[#25 E5] says when no builds were found, and where envoy works', () => {
+    const text = shown({ builds: [] }).textContent!;
+    expect(text).toContain('No builds found on this page.');
+    expect(text).toContain('pobb.in');
+    expect(text).toContain('maxroll');
+  });
+
+  it('[#25 E6] preselects the viewer picked last time, when it fits', () => {
+    expect(settle([ready(poe1)], {}, 'poeplanner')!.viewer).toBe('poeplanner');
+    expect(settle([ready(poe2)], {}, 'poeplanner')!.viewer).toBe('pobbin');
+  });
+
+  it('[#25 E7] lists builds that couldn\'t be read, with the reason, beside the ones that work', () => {
+    const builds: PopupBuild[] = [
+      { state: 'failed', link: 'https://pobb.in/Gone12345', reason: 'pobb.in answered 404' },
+      ready(poe1),
+    ];
+    const root = shown({ builds });
+    expect(root.querySelector('details.failed')!.textContent).toContain('https://pobb.in/Gone12345: pobb.in answered 404');
+    expect(root.querySelector('#go')!.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('starts on the build\'s active loadout', () => {
+    expect(settle([ready(poe1)], {}, undefined)!.loadout).toBe(2);
+  });
+
+  it('reuses a pobb.in code source instead of uploading', () => {
+    const builds = [ready(poe2, 'https://pobb.in/AbCdEf123')];
+    expect(actionFor(builds, settle(builds, {}, undefined)!)).toEqual({ label: 'Open in pobb.in', href: 'https://pobb.in/AbCdEf123', upload: false });
+    const fresh = [ready(poe2, 'https://maxroll.gg/poe2/pob/x')];
+    expect(actionFor(fresh, settle(fresh, {}, undefined)!)).toMatchObject({ upload: true, href: null });
+  });
+});
