@@ -3,6 +3,7 @@ import { loadProfile, toPobXml, toPobBuild, encodePob } from './maxroll.js';
 import { withActiveStage, decodePob, fetchCode, VIEWERS, stageLink, viewerForLink, upload, openTab, scanActiveTab } from './lib.js';
 
 const params = new URLSearchParams(location.search);
+const VERSION = (globalThis.browser ?? globalThis.chrome)?.runtime?.getManifest?.().version || '?';
 const saved = (() => { try { return localStorage.getItem('viewer'); } catch { return null; } })();
 const state = {
   scan: null,
@@ -119,7 +120,8 @@ function viewerOptions(b, s) {
     return `<option value="${k}" ${k === state.viewer ? 'selected' : ''} ${ok ? '' : 'disabled'}>${esc(x.name)}${note}${ok ? '' : ' (not for ' + b.decoded.game + ')'}</option>`;
   };
   const keys = Object.keys(VIEWERS);
-  return `<optgroup label="Whole build, every stage">${keys.filter((k) => VIEWERS[k].upload).map(opt).join('')}</optgroup>
+  return `<optgroup label="Whole build, every stage">${keys.filter((k) => VIEWERS[k].upload && !VIEWERS[k].oneStage).map(opt).join('')}</optgroup>
+    <optgroup label="One stage, uploads that stage">${keys.filter((k) => VIEWERS[k].upload && VIEWERS[k].oneStage).map(opt).join('')}</optgroup>
     <optgroup label="One stage, opens from a link">${keys.filter((k) => !VIEWERS[k].upload).map(opt).join('')}</optgroup>`;
 }
 
@@ -151,7 +153,8 @@ function render() {
     ${state.busy ? `<div class="toast">${esc(state.busy)}</div>` : ''}
     ${state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ''}
     ${state.failure ? failurePanel(state.failure) : ''}
-    ${state.errors.map((e) => `<div class="err muted">${esc(e)}</div>`).join('')}`));
+    ${state.errors.map((e) => `<div class="err muted">${esc(e)}</div>`).join('')}
+    <div class="version muted">envoy prototype v${esc(VERSION)}</div>`));
   document.getElementById('state-json').textContent = JSON.stringify({
     viewer: state.viewer, selected: state.selected, errors: state.errors,
     page: state.scan && { url: state.scan.pageUrl, codes: state.scan.codes.length, links: state.scan.links },
