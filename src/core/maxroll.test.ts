@@ -66,6 +66,18 @@ describe('maxroll planner trees', () => {
     expect(read(xml).loadouts[0]!.treeVersion).toBe('0_5');
   });
 
+  it('finds nothing for ascendancy names like object properties', () => {
+    const p = planner('poe2', 'poe2-planner.json');
+    for (const prof of p.data.profiles!) prof.ascendancy = 'constructor';
+    expect(() => plannerTrees(p)).toThrow(/unknown PoE2 class/);
+  });
+
+  it('refuses a planner with too many trees', () => {
+    const variants = Array.from({ length: 101 }, (_, i) => ({ name: `v${i}`, history: [1] }));
+    const p = parsePlanner('poe2', 'x', { data: JSON.stringify({ profiles: [{ name: 'A', ascendancy: 'Monk2', passives: { variants } }] }) });
+    expect(() => plannerTrees(p)).toThrow(/more than 100 trees/);
+  });
+
   it('refuses replies that are not planners, and planners without trees', () => {
     expect(() => parsePlanner('poe2', 'x', 'nope')).toThrow(PlannerError);
     expect(() => parsePlanner('poe2', 'x', { data: '{bad json' })).toThrow(PlannerError);
@@ -76,7 +88,14 @@ describe('maxroll planner trees', () => {
     const p = planner('poe2', 'poe2-planner.json');
     p.data.profiles![0]!.name = '<Stage "1"> & more';
     p.name = '</Notes><x>';
-    const build = read(plannerTrees(p).xml);
+    Object.assign(p.data.profiles![1]!, { level: '"><x/>', ascendancy: 'Mercenary3' });
+    Object.assign(p.data.profiles![1]!.passives!, { active: 'NaN' });
+    p.data.profiles![1]!.passives!.variants![0]!.attributes = { ' 7741': 0, '0x1E3D': 1, '59915': 7 as never };
+    const { xml } = plannerTrees(p);
+    const build = read(xml);
     expect(build.loadouts[0]!.title).toBe('<Stage "1"> & more · Campaign (1-52)');
+    expect(build.level).toBe(1);
+    expect(build.loadouts[1]!.active).toBe(true);
+    expect([...xml.matchAll(/<AttributeOverride [^/]*/g)][1]![0]).toBe('<AttributeOverride strNodes="" dexNodes="" intNodes=""');
   });
 });

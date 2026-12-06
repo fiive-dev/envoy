@@ -68,6 +68,14 @@ const POE1_ASC = [
 ];
 
 const isNode = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) < 1_000_000;
+/** Own-property lookup, so planner text like "constructor" finds nothing. */
+const own = <T>(table: Record<string, T>, key: unknown): T | undefined =>
+  typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined;
+const wholeIn = (n: unknown, min: number, max: number, fallback: number) =>
+  Number.isInteger(n) && (n as number) >= min && (n as number) <= max ? (n as number) : fallback;
+/** Most trees and nodes per planner, so a crafted planner can't make a huge build. */
+export const MAX_TREES = 100;
+const MAX_NODES = 2000;
 
 /** Replays a variant's history into its allocated nodes and PoE2 weapon-set nodes. */
 export function replay(history: unknown[] = []) {
@@ -83,7 +91,7 @@ export function replay(history: unknown[] = []) {
       if (isNode(e.id)) { nodes.add(e.id); if (e.set === 1 || e.set === 2) sets[e.set]!.add(e.id); }
     }
   }
-  return { nodes: [...nodes], sets: { 1: [...sets[1]!].filter((n) => nodes.has(n)), 2: [...sets[2]!].filter((n) => nodes.has(n)) } };
+  return { nodes: [...nodes].slice(0, MAX_NODES), sets: { 1: [...sets[1]!].filter((n) => nodes.has(n)), 2: [...sets[2]!].filter((n) => nodes.has(n)) } };
 }
 
 const b64url = (bytes: number[]) => {
@@ -112,9 +120,9 @@ export interface TreesResult {
 function poe2Spec(title: string, profile: Profile, variant: Variant, notes: string[]) {
   const asc = profile.ascendancy ?? '';
   const cls = asc.replace(/\d+\w?$/, '');
-  const classId = POE2_CLASS[cls];
+  const classId = own(POE2_CLASS, cls);
   if (!classId) throw new PlannerError(`unknown PoE2 class "${asc}"`);
-  const major = Math.floor((profile.version ?? 500) / 100);
+  const major = Math.floor(wholeIn(profile.version, 100, 9999, 500) / 100);
   if (major > POE2_TREES.length) {
     const note = `This planner is for patch 0.${major}; envoy knows trees up to ${POE2_TREES.at(-1)!.replace('_', '.')}, so trees use that version.`;
     if (!notes.includes(note)) notes.push(note);
@@ -122,8 +130,10 @@ function poe2Spec(title: string, profile: Profile, variant: Variant, notes: stri
   const tv = POE2_TREES[Math.min(Math.max(major, 1), POE2_TREES.length) - 1]!;
   const { nodes, sets } = replay(variant.history);
   const attr: Record<number, string[]> = { 0: [], 1: [], 2: [] };
-  for (const [n, a] of Object.entries(variant.attributes ?? {})) if (nodes.includes(Number(n)) && attr[a]) attr[a].push(n);
-  const ascId = POE2_ASC_POS[tv]?.[asc] ?? POE2_ASC_POS['0_5']![asc] ?? 0;
+  for (const [n, a] of Object.entries(variant.attributes ?? {})) {
+    if ((a === 0 || a === 1 || a === 2) && /^\d+$/.test(n) && nodes.includes(Number(n))) attr[a]!.push(n);
+  }
+  const ascId = own(POE2_ASC_POS[tv] ?? {}, asc) ?? own(POE2_ASC_POS['0_5']!, asc) ?? 0;
   return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" classInternalId="${classId}" ascendancyInternalId="${esc(asc)}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects="">
       <URL>${officialTreeUrl(classId, ascId, nodes)}</URL>
       ${sets[1].length ? `<WeaponSet1 nodes="${sets[1].join(',')}"/>` : ''}${sets[2].length ? `<WeaponSet2 nodes="${sets[2].join(',')}"/>` : ''}
@@ -131,16 +141,21 @@ function poe2Spec(title: string, profile: Profile, variant: Variant, notes: stri
     </Spec>`;
 }
 
-function poe1TreeVersion(version: number) {
-  const minor = version >= 1000 ? Math.floor(version / 10) % 100 : version % 100;
-  return `3_${Math.min(minor, POE1_LATEST_TREE)}`;
+function poe1TreeVersion(version: unknown, notes: string[]) {
+  const v = wholeIn(version, 300, 9999, 3290);
+  const minor = v >= 1000 ? Math.floor(v / 10) % 100 : v % 100;
+  if (minor > POE1_LATEST_TREE) {
+    const note = `This planner is for patch 3.${minor}; envoy knows trees up to 3.${POE1_LATEST_TREE}, so trees use that version.`;
+    if (!notes.includes(note)) notes.push(note);
+  }
+  return `3_${Math.min(Math.max(minor, 0), POE1_LATEST_TREE)}`;
 }
 
-function poe1Spec(title: string, cls: string | undefined, ascName: string | undefined, version: number, nodes: number[]) {
-  const classId = POE1_CLASS[cls ?? ''];
+function poe1Spec(title: string, cls: string | undefined, ascName: string | undefined, version: unknown, nodes: number[], notes: string[]) {
+  const classId = own(POE1_CLASS, cls);
   if (classId === undefined) throw new PlannerError(`unknown PoE1 class "${cls ?? ''}"`);
-  const ascId = POE1_ASC[classId]!.indexOf(ascName ?? '') + 1; // 0 = none
-  return `<Spec title="${esc(title)}" treeVersion="${poe1TreeVersion(version)}" classId="${classId}" ascendClassId="${ascId}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects=""><URL>${officialTreeUrl(classId, ascId, nodes)}</URL><Sockets/></Spec>`;
+  const ascId = POE1_ASC[classId]!.indexOf(String(ascName ?? '')) + 1; // 0 = none
+  return `<Spec title="${esc(title)}" treeVersion="${poe1TreeVersion(version, notes)}" classId="${classId}" ascendClassId="${ascId}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects=""><URL>${officialTreeUrl(classId, ascId, nodes)}</URL><Sockets/></Spec>`;
 }
 
 const plannerPage = (p: Planner) => `https://maxroll.gg/${p.game}/planner/${p.id}`;
@@ -161,16 +176,16 @@ export function plannerTrees(p: Planner): TreesResult {
     profiles.forEach((prof) => {
       const vars = prof.passives?.variants ?? [];
       const isActive = d.profiles?.indexOf(prof) === d.activeProfile;
-      if (isActive) active = specs.length + 1 + Math.min(prof.passives?.active ?? 0, Math.max(vars.length - 1, 0));
+      if (isActive) active = specs.length + 1 + Math.min(wholeIn(prof.passives?.active, 0, 1000, 0), Math.max(vars.length - 1, 0));
       for (const v of vars) {
         const stage = prof.name ?? 'Profile';
         const name = vars.length > 1 || v.name !== stage ? `${stage} · ${v.name ?? 'Tree'}` : stage;
         specs.push(poe2Spec(name + tag(), prof, v, notes));
       }
       if (!className || isActive) {
-        ascName = POE2_ASC_NAME[prof.ascendancy ?? ''] ?? '';
-        className = (prof.ascendancy ?? '').replace(/\d+\w?$/, '');
-        level = prof.level ?? 1;
+        ascName = own(POE2_ASC_NAME, prof.ascendancy) ?? '';
+        className = String(prof.ascendancy ?? '').replace(/\d+\w?$/, '');
+        level = wholeIn(prof.level, 1, 100, 1);
       }
     });
   } else {
@@ -183,26 +198,27 @@ export function plannerTrees(p: Planner): TreesResult {
         masteries ||= Object.keys((v as { masteries?: object }).masteries ?? {}).length > 0;
         const { nodes } = replay(v.history);
         const title = e.name && v.name ? `${e.name} · ${v.name}` : v.name ?? e.name ?? 'Tree';
-        specs.push(poe1Spec(title + tag(), e.charClass, ascEmbed?.ascendancy, v.version ?? 3290, [...nodes, ...ascNodes]));
+        specs.push(poe1Spec(title + tag(), e.charClass, ascEmbed?.ascendancy, v.version, [...nodes, ...ascNodes], notes));
       }
-      if (!className) { className = POE1_CLASS_NAME[POE1_CLASS[e.charClass ?? ''] ?? -1] ?? ''; ascName = ascEmbed?.ascendancy ?? ''; }
+      if (!className) { className = POE1_CLASS_NAME[own(POE1_CLASS, e.charClass) ?? -1] ?? ''; ascName = String(ascEmbed?.ascendancy ?? ''); }
     }
     // Full PoE1 planners use profiles, like PoE2.
     for (const prof of profiles) {
       for (const v of prof.passives?.variants ?? []) {
         masteries ||= Object.keys((v as { masteries?: object }).masteries ?? {}).length > 0;
         const { nodes } = replay(v.history);
-        specs.push(poe1Spec(`${prof.name ?? 'Profile'} · ${v.name ?? 'Tree'}${tag()}`, prof.class, prof.ascendancy, v.version ?? prof.version ?? 3290, nodes));
+        specs.push(poe1Spec(`${prof.name ?? 'Profile'} · ${v.name ?? 'Tree'}${tag()}`, prof.class, prof.ascendancy, v.version ?? prof.version, nodes, notes));
       }
       if (!className) {
-        className = POE1_CLASS_NAME[POE1_CLASS[prof.class ?? ''] ?? -1] ?? '';
-        ascName = prof.ascendancy ?? '';
-        level = prof.level ?? 1;
+        className = POE1_CLASS_NAME[own(POE1_CLASS, prof.class) ?? -1] ?? '';
+        ascName = String(prof.ascendancy ?? '');
+        level = wholeIn(prof.level, 1, 100, 1);
       }
     }
     if (masteries) notes.push('Masteries are left out: maxroll stores them in a form that needs tree data.');
   }
   if (!specs.length) throw new PlannerError('no passive trees in this maxroll planner');
+  if (specs.length > MAX_TREES) throw new PlannerError(`more than ${MAX_TREES} trees`);
 
   const root = p.game === 'poe2' ? 'PathOfBuilding2' : 'PathOfBuilding';
   const notesText = [`Trees from the maxroll planner "${p.name}": ${plannerPage(p)}`, ...notes].join('\n\n');

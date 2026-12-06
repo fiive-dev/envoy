@@ -68,6 +68,19 @@ describe('watchPage', () => {
     expect(reports.at(-1)!.builds).toEqual([{ code: CODE }]);
   });
 
+  it('[#29 E1] reads maxroll planner embeds off the page', () => {
+    const embed = document.createElement('div');
+    embed.dataset.poe2Profile = 'gemling01';
+    const old = document.createElement('div');
+    old.dataset.poeProfile = 'duel0001';
+    document.body.append(embed, old);
+    const reports = watch();
+    expect(reports.at(-1)!.builds).toEqual([
+      { link: 'https://maxroll.gg/poe2/planner/gemling01' },
+      { link: 'https://maxroll.gg/poe/planner/duel0001' },
+    ]);
+  });
+
   it('reads the page once per burst of changes', async () => {
     vi.useFakeTimers();
     const reports = watch();

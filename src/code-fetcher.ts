@@ -64,7 +64,9 @@ async function fromPlanner(link: string, source: CodeSource, body: string): Prom
   const [, game, id] = new URL(source.url).pathname.match(/\/(poe2?)\/(\w+)$/) ?? [];
   try {
     const planner = parsePlanner(game as PlannerGame, id!, JSON.parse(body));
-    return { ok: true, code: await encodeCode(plannerTrees(planner).xml), codeSource: link };
+    const code = await encodeCode(plannerTrees(planner).xml);
+    if (code.length > MAX_CODE) return { ok: false, reason: 'the reply was too large' };
+    return { ok: true, code, codeSource: link };
   } catch (e) {
     return { ok: false, reason: e instanceof PlannerError ? `maxroll planner: ${e.message}` : 'maxroll sent something that is not a planner' };
   }
