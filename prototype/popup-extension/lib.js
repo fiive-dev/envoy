@@ -1,6 +1,29 @@
 // PROTOTYPE: decoding PoB codes, fetching codes behind paste links, building viewer links.
 const api = globalThis.browser ?? globalThis.chrome;
 
+async function inflate(code) {
+  const bytes = Uint8Array.from(atob(code.trim().replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const ds = new DecompressionStream('deflate');
+  const w = ds.writable.getWriter(); w.write(bytes); w.close();
+  return new Response(ds.readable).text();
+}
+
+// For viewers that show only the active loadout (poe.ninja, poedb): the same build with stage i
+// (0-based) active, plus the item and skill sets that share its {n} tag.
+export async function withActiveStage(code, i, encode) {
+  let xml = await inflate(code);
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const spec = doc.querySelectorAll('Tree > Spec')[i];
+  if (!spec) return code;
+  const tag = (spec.getAttribute('title') || '').match(/\{(\d+)\}\s*$/)?.[1];
+  const setId = (sel) => [...doc.querySelectorAll(sel)].find((x) => tag && (x.getAttribute('title') || '').match(/\{(\d+)\}\s*$/)?.[1] === tag)?.getAttribute('id');
+  xml = xml.replace(/(<Tree\b[^>]*\bactiveSpec=")\d+"/, `$1${i + 1}"`);
+  const items = setId('Items > ItemSet'), skills = setId('Skills > SkillSet');
+  if (items) xml = xml.replace(/(<Items\b[^>]*\bactiveItemSet=")\d+"/, `$1${items}"`);
+  if (skills) xml = xml.replace(/(<Skills\b[^>]*\bactiveSkillSet=")\d+"/, `$1${skills}"`);
+  return encode(xml);
+}
+
 export async function decodePob(code) {
   const b64 = code.trim().replace(/-/g, '+').replace(/_/g, '/');
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -74,11 +97,11 @@ export const VIEWERS = {
                 post: () => ({ url: 'https://pobb.in/pob/', field: '', prefix: 'https://pobb.in/' }) },
   pobcodes:   { name: 'pob.codes', upload: true, supports: poe1, host: /pob\.codes/,
                 post: () => ({ url: 'https://api.pob.codes/pob/plain', field: '', prefix: 'https://pob.codes/b/' }) },
-  poeninja:   { name: 'poe.ninja', upload: true, supports: () => true, host: /poe\.ninja/,
+  poeninja:   { name: 'poe.ninja', upload: true, oneStage: true, supports: () => true, host: /poe\.ninja/,
                 post: (g) => ({ url: `https://poe.ninja/${g === 'PoE2' ? 'poe2' : 'poe1'}/pob/api/upload`, field: 'code=', prefix: '' }) },
   maxroll:    { name: 'maxroll', upload: true, supports: () => true, host: /maxroll\.gg/,
                 post: (g) => ({ url: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/api/pob`, field: 'pobCode=', prefix: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/pob/` }) },
-  poedbbuild: { name: 'poedb (build page)', upload: true, supports: poe1, host: /poedb\.tw\/pob/,
+  poedbbuild: { name: 'poedb (build page)', upload: true, oneStage: true, supports: poe1, host: /poedb\.tw\/pob/,
                 post: () => ({ url: 'https://poedb.tw/pob/api/gen', field: '', prefix: '' }) },
   poeplanner: { name: 'poeplanner', upload: false, supports: (s) => !!s.official },
   poedb:      { name: 'poedb (tree)', upload: false, supports: (s) => !!s.official },
