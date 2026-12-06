@@ -6,17 +6,15 @@ import type { FoundRef, PageFinds } from './core/find';
 import type { Fetched } from './code-fetcher';
 import type { UploadRequest, Uploaded } from './uploader';
 import { actionFor, settle, type Action, type Choice, type PopupBuild } from './popup-model';
+import { DEFAULTS, type Settings } from './settings';
 
-export const LAST_VIEWER = 'lastViewer';
-/** Whether uploads credit the guide page (on unless switched off). */
-export const CREDIT = 'credit';
 
 export interface PopupDeps {
   /** The finds for the tab the popup belongs to. */
   finds(): Promise<PageFinds | null>;
   codeBehind(link: string): Promise<Fetched | null>;
-  getLocal(key: string): Promise<unknown>;
-  setLocal(key: string, value: unknown): Promise<void>;
+  settings(): Promise<Settings>;
+  saveSettings(change: (s: Settings) => Settings): Promise<void>;
   upload(req: UploadRequest): Promise<Uploaded | null>;
   /** A finished upload of this request, from the background's cache. */
   uploadedLink(req: UploadRequest): Promise<string | null>;
@@ -47,10 +45,10 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
   const state: PopupState = { pageTitle: '', pageUrl: '', credit: true, builds: [], choice: null, action: null };
   // What the user picked themselves; fallbacks never overwrite it.
   const want: Partial<Choice> = {};
-  let lastViewer: string | undefined;
+  let settings: Settings = DEFAULTS;
 
   const update = () => {
-    state.choice = settle(state.builds, want, lastViewer);
+    state.choice = settle(state.builds, want, (l) => settings.viewers[`${l.game}.${l.kind}`]);
     // Once something is on screen, keep that build while others finish loading.
     if (state.choice) want.build ??= state.choice.build;
     state.action = state.choice ? actionFor(state.builds, state.choice) : null;
@@ -93,9 +91,9 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
   return {
     state,
     async start() {
-      const [finds, stored, credit] = await Promise.all([deps.finds(), deps.getLocal(LAST_VIEWER), deps.getLocal(CREDIT)]);
-      lastViewer = typeof stored === 'string' ? stored : undefined;
-      state.credit = credit !== false;
+      const [finds, loaded] = await Promise.all([deps.finds(), deps.settings()]);
+      settings = loaded;
+      state.credit = settings.credit;
       state.pageUrl = finds?.url ?? '';
       state.pageTitle = finds?.title ?? '';
       const refs = finds?.builds ?? [];
@@ -115,7 +113,7 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
       state.credit = on;
       state.failure = undefined;
       creditTurn++;
-      await deps.setLocal(CREDIT, on);
+      await deps.saveSettings((s) => ({ ...s, credit: on })).catch(() => {});
       await Promise.all(state.builds.map((_, i) => checkUploads(i)));
       update();
     },
@@ -154,7 +152,10 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
       if (!href) return;
       state.busy = 'Opening…';
       update();
-      await deps.setLocal(LAST_VIEWER, choice.viewer);
+      // The viewer used becomes the preference for this game and tree kind.
+      const l = b.build.loadouts[choice.loadout]!;
+      // A failed save (sync quotas) must not stop the viewer opening.
+      await deps.saveSettings((s) => ({ ...s, viewers: { ...s.viewers, [`${l.game}.${l.kind}`]: choice.viewer } })).catch(() => {});
       await deps.openTab(href);
       deps.close();
     },
