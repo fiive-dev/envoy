@@ -4,11 +4,17 @@
 
 import { CODE_HOSTS, codeFromPobbinPage, sourceFor, type CodeSource } from './core/sources';
 import { encodeCode } from './core/code';
-import { parsePlanner, PlannerError, plannerTrees, type PlannerGame } from './core/maxroll';
+import { parsePlanner, PlannerError, plannerBuild, plannerPatch, plannerTrees, type Planner, type PlannerGame } from './core/maxroll';
+import type { GameData } from './core/gear';
 
 /** On success, `codeSource` is the link the code came from, so a viewer on
  * that same site can reuse it instead of uploading again. */
-export type Fetched = { ok: true; code: string; codeSource: string } | { ok: false; reason: string };
+export type Fetched =
+  | { ok: true; code: string; codeSource: string; notes?: string[]; unmatched?: number }
+  | { ok: false; reason: string };
+
+/** How planner builds are made (the reader's setting; "off" never reaches here). */
+export type PlannerMode = 'on' | 'trees';
 
 interface Cached { result: Fetched; at: number }
 
@@ -22,6 +28,8 @@ export interface FetcherDeps {
   now: () => number;
   /** Sent as X-Client so sites can tell envoy's requests apart. */
   client: string;
+  /** The bundled PoE2 game data; loaded only when a planner's gear is translated. */
+  gameData?: () => Promise<GameData>;
 }
 
 /** How long a fetched code is reused. Pastes don't change; failures retry sooner. */
@@ -32,10 +40,10 @@ const MAX_CODE = 2_000_000;
 export const MAX_CACHED = 100;
 const REFUSED = 'envoy does not read this site';
 
-const keyFor = (link: string) => `code:${link}`;
+const keyFor = (link: string, mode: PlannerMode) => (sourceFor(link)?.kind === 'maxroll-planner' ? `code:${mode}:${link}` : `code:${link}`);
 const inFlight = new Map<string, Promise<Fetched>>();
 
-async function fetchFresh(link: string, deps: FetcherDeps): Promise<Fetched> {
+async function fetchFresh(link: string, deps: FetcherDeps, mode: PlannerMode): Promise<Fetched> {
   const source = sourceFor(link);
   if (!source) return { ok: false, reason: REFUSED };
   let res: Response;
@@ -51,7 +59,7 @@ async function fetchFresh(link: string, deps: FetcherDeps): Promise<Fetched> {
   if (!res.ok) return { ok: false, reason: `${new URL(source.url).hostname} answered ${res.status}` };
   const body = await readCapped(res, MAX_CODE * 4);
   if (body === null) return { ok: false, reason: 'the reply was too large' };
-  if (source.kind === 'maxroll-planner') return fromPlanner(link, source, body);
+  if (source.kind === 'maxroll-planner') return fromPlanner(link, source, body, mode, deps);
   const code = source.kind === 'pobbin-page' ? codeFromPobbinPage(body) : body.trim();
   if (!code || code.length > MAX_CODE || !/^[\w-]+=*$/.test(code)) {
     return { ok: false, reason: 'no PoB code there' };
@@ -59,16 +67,45 @@ async function fetchFresh(link: string, deps: FetcherDeps): Promise<Fetched> {
   return { ok: true, code, codeSource: link };
 }
 
-/** A maxroll planner's JSON, as a trees-only PoB build (#29). */
-async function fromPlanner(link: string, source: CodeSource, body: string): Promise<Fetched> {
+/** A maxroll planner's JSON as a PoB build: trees, gear and skills for PoE2 when
+ * the reader wants them and the data can (#30), else trees only (#29). */
+async function fromPlanner(link: string, source: CodeSource, body: string, mode: PlannerMode, deps: FetcherDeps): Promise<Fetched> {
   const [, game, id] = new URL(source.url).pathname.match(/\/(poe2?)\/(\w+)$/) ?? [];
+  let planner: Planner;
   try {
-    const planner = parsePlanner(game as PlannerGame, id!, JSON.parse(body));
-    const code = await encodeCode(plannerTrees(planner).xml);
-    if (code.length > MAX_CODE) return { ok: false, reason: 'the reply was too large' };
-    return { ok: true, code, codeSource: link };
+    planner = parsePlanner(game as PlannerGame, id!, JSON.parse(body));
   } catch (e) {
     return { ok: false, reason: e instanceof PlannerError ? `maxroll planner: ${e.message}` : 'maxroll sent something that is not a planner' };
+  }
+  try {
+    const full = mode === 'on' && planner.game === 'poe2' && deps.gameData ? await fullBuild(planner, deps.gameData) : null;
+    const built = full && 'xml' in full ? full : plannerTrees(planner);
+    const fallback = full && 'why' in full ? [full.why] : [];
+    const code = await encodeCode(built.xml);
+    if (code.length > MAX_CODE) return { ok: false, reason: 'the reply was too large' };
+    const unmatched = 'unmatched' in built ? (built.unmatched as string[]).length : undefined;
+    return { ok: true, code, codeSource: link, notes: [...fallback, ...built.notes], unmatched };
+  } catch (e) {
+    return { ok: false, reason: e instanceof PlannerError ? `maxroll planner: ${e.message}` : 'maxroll planner could not be read' };
+  }
+}
+
+/** Gear and skills, or why it fell back to trees only (the reader keeps basic use, fiive 2026-12-06). */
+async function fullBuild(planner: Planner, gameData: () => Promise<GameData>) {
+  let data: GameData;
+  try {
+    data = await gameData();
+  } catch {
+    return { why: 'Gear and skills: envoy could not load its game data, so this opens with trees only.' };
+  }
+  const patch = plannerPatch(planner);
+  if (patch && Number(patch.slice(2)) > Number(data.patch.slice(2))) {
+    return { why: `Gear and skills: this planner is for patch ${patch}, newer than envoy's game data (${data.patch}), so this opens with trees only.` };
+  }
+  try {
+    return plannerBuild(planner, data);
+  } catch (e) {
+    return { why: `Gear and skills could not be built (${e instanceof Error ? e.message : 'unknown error'}), so this opens with trees only.` };
   }
 }
 
@@ -96,19 +133,20 @@ async function readCapped(res: Response, limit: number): Promise<string | null> 
 }
 
 /** The code behind a link: from the cache when fresh, else fetched once. */
-export function codeBehind(link: string, deps: FetcherDeps): Promise<Fetched> {
-  const running = inFlight.get(link);
+export function codeBehind(link: string, deps: FetcherDeps, mode: PlannerMode = 'on'): Promise<Fetched> {
+  const key = keyFor(link, mode);
+  const running = inFlight.get(key);
   if (running) return running;
   const job = (async () => {
-    const got = (await deps.storage.get(keyFor(link)))[keyFor(link)] as Cached | undefined;
+    const got = (await deps.storage.get(key))[key] as Cached | undefined;
     if (got && deps.now() - got.at < (got.result.ok ? CODE_TTL : FAILURE_TTL)) return got.result;
-    const result = await fetchFresh(link, deps);
+    const result = await fetchFresh(link, deps, mode);
     if (!result.ok && result.reason === REFUSED) return result;
-    await deps.storage.set({ [keyFor(link)]: { result, at: deps.now() } satisfies Cached });
+    await deps.storage.set({ [key]: { result, at: deps.now() } satisfies Cached });
     await pruneCodes(deps.storage, deps.now());
     return result;
-  })().finally(() => inFlight.delete(link));
-  inFlight.set(link, job);
+  })().finally(() => inFlight.delete(key));
+  inFlight.set(key, job);
   return job;
 }
 

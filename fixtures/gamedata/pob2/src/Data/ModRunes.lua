@@ -1,0 +1,4 @@
+return {
+	["Made Up Rune"] = {
+	},
+}

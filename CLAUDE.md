@@ -23,6 +23,7 @@ Node 22.
 - `npm install`, then `npm run dev` (Firefox) or `npm run dev:chrome`: run with live reload.
 - `npm test`: Vitest. `npm run check`: type check. `npm run build` then `npm run lint`: both builds, then `web-ext lint` on Firefox's.
 - `npm run zip`: store zips for both browsers.
+- `node scripts/build-poe2-data.mjs <PoB2 checkout> <RePoE dir>`: rebuild `public/data/poe2.json` after a PoE2 patch (see README). Same inputs give the same bytes.
 - `npm run icons`: render `public/icon/envoy.svg` to PNGs (needs Playwright; `NODE_PATH=$(npm root -g)` in the cloud container).
 
 ## Conventions

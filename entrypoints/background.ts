@@ -2,6 +2,15 @@ import { forgetTab, recordFinds } from '../src/found-store';
 import { codeBehind, pruneCodes } from '../src/code-fetcher';
 import { isCodeBehindMessage, isFoundMessage, isUploadMessage } from '../src/messages';
 import { uploadToPobbin } from '../src/uploader';
+import type { GameData } from '../src/core/gear';
+
+// The bundled PoE2 game data (1.4 MB), read only when a planner's gear is translated.
+let gameData: Promise<GameData> | undefined;
+const loadGameData = () => {
+  gameData ??= fetch(browser.runtime.getURL('/data/poe2.json')).then((r) => r.json() as Promise<GameData>);
+  gameData.catch(() => { gameData = undefined; });
+  return gameData;
+};
 
 /** A message from one of the extension's own pages (the popup), not a content script. */
 const fromOwnPage = (sender: { id?: string; url?: string }) =>
@@ -26,7 +35,8 @@ export default defineBackground(() => {
         storage: browser.storage.local,
         now: Date.now,
         client: `envoy/${browser.runtime.getManifest().version}`,
-      });
+        gameData: loadGameData,
+      }, message.planners === 'trees' ? 'trees' : 'on');
     }
   });
   const prune = () => { pruneCodes(browser.storage.local, Date.now()).catch(() => {}); };

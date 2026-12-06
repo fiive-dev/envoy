@@ -5,6 +5,7 @@
 // official pathofexile.com <URL> on every spec to draw its preview (#16).
 
 import { escapeXml as esc } from './xml';
+import { itemText, pairWith, pobSlot, skillGroupsXml, type GameData, type PlannerItem, type SkillStep } from './gear';
 
 export type PlannerGame = 'poe' | 'poe2';
 
@@ -17,12 +18,16 @@ export interface Planner {
 }
 
 interface Variant { name?: string; version?: number; history?: unknown[]; attributes?: Record<string, number> }
+interface Variant2 extends Variant { jewels?: Record<string, unknown> }
+interface EquipmentVariant { name?: string; items?: Record<string, unknown> }
 interface Profile {
   name?: string; class?: string; ascendancy?: string; version?: number; level?: number; hidden?: boolean;
-  passives?: { active?: number; variants?: Variant[] };
+  passives?: { active?: number; variants?: Variant2[] };
+  equipment?: { active?: number; variants?: EquipmentVariant[] };
+  skills?: { steps?: SkillStep[] };
 }
 interface Embed { type?: string; name?: string; charClass?: string; ascendancy?: string; variants?: Variant[]; steps?: number[][] }
-export interface PlannerData { profiles?: Profile[]; embeds?: Embed[]; activeProfile?: number }
+export interface PlannerData { profiles?: Profile[]; embeds?: Embed[]; activeProfile?: number; items?: Record<string, PlannerItem> }
 
 export class PlannerError extends Error {}
 
@@ -117,7 +122,7 @@ export interface TreesResult {
   notes: string[];
 }
 
-function poe2Spec(title: string, profile: Profile, variant: Variant, notes: string[]) {
+function poe2Spec(title: string, profile: Profile, variant: Variant, notes: string[], sockets: [string, number][] = []) {
   const asc = profile.ascendancy ?? '';
   const cls = asc.replace(/\d+\w?$/, '');
   const classId = own(POE2_CLASS, cls);
@@ -137,7 +142,7 @@ function poe2Spec(title: string, profile: Profile, variant: Variant, notes: stri
   return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" classInternalId="${classId}" ascendancyInternalId="${esc(asc)}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects="">
       <URL>${officialTreeUrl(classId, ascId, nodes)}</URL>
       ${sets[1].length ? `<WeaponSet1 nodes="${sets[1].join(',')}"/>` : ''}${sets[2].length ? `<WeaponSet2 nodes="${sets[2].join(',')}"/>` : ''}
-      <Sockets/><Overrides><AttributeOverride strNodes="${attr[0]!.join(',')}" dexNodes="${attr[1]!.join(',')}" intNodes="${attr[2]!.join(',')}"/></Overrides>
+      <Sockets>${sockets.map(([n, id]) => `<Socket nodeId="${n}" itemId="${id}"/>`).join('')}</Sockets><Overrides><AttributeOverride strNodes="${attr[0]!.join(',')}" dexNodes="${attr[1]!.join(',')}" intNodes="${attr[2]!.join(',')}"/></Overrides>
     </Spec>`;
 }
 
@@ -236,4 +241,123 @@ export function plannerTrees(p: Planner): TreesResult {
   <Notes>${esc(notesText)}</Notes>
 </${root}>`;
   return { xml, trees: specs.length, notes };
+}
+
+/** The PoE2 patch a planner is for ("0.4"), from its profiles' version. */
+export function plannerPatch(p: Planner): string | null {
+  const v = (p.data.profiles ?? []).map((x) => wholeIn(x.version, 100, 9999, 0)).filter(Boolean);
+  return v.length ? `0.${Math.floor(Math.max(...v) / 100)}` : null;
+}
+
+export interface FullBuildResult extends TreesResult {
+  /** Gear, gems and anything else not matched to the game data; listed in Notes too. */
+  unmatched: string[];
+}
+
+/**
+ * PoE2 trees, gear and skills as one PoB build, one loadout per pairing (#15, #17):
+ * within a profile, the longest of trees, gear sets and skill steps names the loadouts;
+ * the others pair by name, then shared words, then position, else the profile's active one.
+ */
+export function plannerBuild(p: Planner, data: GameData): FullBuildResult {
+  if (p.game !== 'poe2') throw new PlannerError('gear and skills are PoE2 only for now');
+  const d = p.data;
+  const specs: string[] = [];
+  const itemSets: string[] = [];
+  const skillSets: string[] = [];
+  const unmatched: string[] = [];
+  const notes: string[] = [];
+  const itemIds = new Map<string, number | null>();
+  const itemXml: string[] = [];
+  let active = 1;
+  let className = '';
+  let ascName = '';
+  let level = 1;
+  const missFor = (where: string) => (what: string) => {
+    const line = `${where}: ${what}`;
+    if (!unmatched.includes(line) && unmatched.length < 500) unmatched.push(line);
+  };
+
+  const pobItem = (mid: unknown, where: string) => {
+    const key = String(mid);
+    if (itemIds.has(key)) return itemIds.get(key)!;
+    const it = d.items && Object.hasOwn(d.items, key) ? d.items[key] : undefined;
+    const text = it && typeof it === 'object' ? itemText(it, data, missFor(where)) : null;
+    if (!text) { itemIds.set(key, null); if (!it) missFor(where)(`item ${key}`); return null; }
+    const id = itemXml.length + 1;
+    itemIds.set(key, id);
+    itemXml.push(`<Item id="${id}">\n${esc(text)}\n</Item>`);
+    return id;
+  };
+
+  const profiles = (d.profiles ?? []).filter((x) => !x.hidden);
+  for (const prof of profiles) {
+    const isActive = d.profiles?.indexOf(prof) === d.activeProfile;
+    const stage = prof.name ?? 'Profile';
+    const trees = prof.passives?.variants ?? [];
+    const eqs = prof.equipment?.variants ?? [];
+    const steps = prof.skills?.steps ?? [];
+    const hasSkills = (s: SkillStep) => (s.skills ?? []).some((g) => g.gems?.length);
+    const defTree = trees[wholeIn(prof.passives?.active, 0, 1000, 0)] ?? trees[0];
+    const defEq = eqs[wholeIn(prof.equipment?.active, 0, 1000, 0)] ?? eqs[0];
+    const defStep = [...steps].reverse().find(hasSkills) ?? steps[0];
+    const count = Math.max(trees.length, eqs.length, steps.length);
+    const namer: { name?: string }[] = trees.length === count ? trees : eqs.length === count ? eqs : steps;
+    if (!className || isActive) {
+      ascName = own(POE2_ASC_NAME, prof.ascendancy) ?? '';
+      className = String(prof.ascendancy ?? '').replace(/\d+\w?$/, '');
+      level = wholeIn(prof.level, 1, 100, 1);
+    }
+    for (let i = 0; i < count; i++) {
+      const name = String(namer[i]?.name ?? stage).trim();
+      const tree = trees.length === count ? trees[i] : pairWith(trees, name, i, count, defTree);
+      const eq = eqs.length === count ? eqs[i] : pairWith(eqs, name, i, count, defEq);
+      const step = steps.length === count && hasSkills(steps[i]!) ? steps[i] : pairWith(steps, name, i, count, defStep, hasSkills);
+      if (!tree) continue;
+      if (specs.length >= MAX_TREES) throw new PlannerError(`more than ${MAX_TREES} trees`);
+      const n = specs.length + 1;
+      const title = `${count > 1 || name !== stage ? `${stage} · ${name}` : stage} {${n}}`;
+      if (isActive && tree === defTree && (eq === defEq || !eq) && active === 1) active = n;
+      const where = `${stage} · ${name}`;
+      const jewels = Object.entries(tree.jewels ?? {})
+        .filter(([node]) => /^\d+$/.test(node))
+        .map(([node, mid]) => [node, pobItem(mid, `${where} · jewel`)] as const)
+        .filter((x): x is [string, number] => x[1] !== null);
+      specs.push(poe2Spec(title, prof, tree, notes, jewels));
+      const slots = Object.entries(eq?.items ?? {}).map(([slot, mid]) => {
+        const s = pobSlot(slot);
+        if (!s) { missFor(where)(`slot ${slot}`); return ''; }
+        const id = pobItem(mid, `${where} · ${s}`);
+        return id ? `<Slot name="${s}" itemId="${id}"/>` : '';
+      }).join('');
+      itemSets.push(`<ItemSet id="${n}" title="${esc(title)}" useSecondWeaponSet="false">${slots}</ItemSet>`);
+      skillSets.push(`<SkillSet id="${n}" title="${esc(title)}">\n      ${skillGroupsXml(step, data, missFor(where))}\n    </SkillSet>`);
+    }
+  }
+  if (!specs.length) throw new PlannerError('no passive trees in this maxroll planner');
+
+  const notesText = [
+    `Built from the maxroll planner "${p.name}": ${plannerPage(p)}`,
+    ...notes,
+    unmatched.length ? `Not translated (check the guide):\n${unmatched.map((u) => `- ${u}`).join('\n')}` : 'Everything in the planner was translated.',
+  ].join('\n\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build targetVersion="0_1" level="${level}" viewMode="ITEMS" className="${esc(className)}" ascendClassName="${esc(ascName)}" mainSocketGroup="1" characterLevelAutoMode="false">
+    <TimelessData/>
+  </Build>
+  <Tree activeSpec="${active}">
+    ${specs.join('\n    ')}
+  </Tree>
+  <Skills activeSkillSet="${active}">
+    ${skillSets.join('\n    ')}
+  </Skills>
+  <Items activeItemSet="${active}" useSecondWeaponSet="false">
+    ${itemXml.join('\n    ')}
+    ${itemSets.join('\n    ')}
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+  <Notes>${esc(notesText)}</Notes>
+</PathOfBuilding2>`;
+  return { xml, trees: specs.length, notes, unmatched };
 }
