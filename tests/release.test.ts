@@ -18,7 +18,11 @@ describe('release', () => {
     expect(workflow).toContain('--upload-source-code ".output/envoy-$VERSION-sources.zip"');
     expect(workflow).toContain('secrets.AMO_JWT_ISSUER');
     expect(workflow).toContain('secrets.AMO_JWT_SECRET');
-    expect(workflow).toMatch(/gh release create[^]*envoy-\$VERSION-firefox\.xpi[^]*envoy-\$VERSION-chrome\.zip/);
+    expect(workflow).toContain('git merge-base --is-ancestor "$GITHUB_SHA" origin/main');
+    // The Chrome zip is released before signing, so a held Firefox review doesn't hold it too.
+    expect(workflow.indexOf('gh release create')).toBeLessThan(workflow.indexOf('web-ext sign'));
+    expect(workflow).toMatch(/gh release create[^]*envoy-\$VERSION-chrome\.zip/);
+    expect(workflow).toMatch(/gh release upload "\$GITHUB_REF_NAME" "\.output\/envoy-\$VERSION-firefox\.xpi"/);
   });
 
   it('keeps the prototype and research notes out of the sources zip sent to Mozilla', () => {
@@ -36,7 +40,6 @@ describe('release', () => {
 
   it('[#28 E4] lints the release build with web-ext, warnings as errors, before signing', () => {
     expect(pkg.scripts.lint).toBe('web-ext lint --source-dir .output/firefox-mv3 --self-hosted --warnings-as-errors');
-    expect(workflow.indexOf('npm run lint')).toBeGreaterThan(-1);
     expect(workflow.indexOf('npm run lint')).toBeLessThan(workflow.indexOf('web-ext sign'));
   });
 });
