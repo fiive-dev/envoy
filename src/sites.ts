@@ -14,3 +14,6 @@ export const GUIDE_SITES = [
   'https://www.poe-vault.com/*',
   'https://poe-vault.com/*',
 ];
+
+/** The same sites as people call them, for the popup's "works on" line. */
+export const GUIDE_SITE_NAMES = ['pobb.in', 'pob.codes', 'poe.ninja', 'poedb', 'maxroll', 'mobalytics', 'poe-vault'];
