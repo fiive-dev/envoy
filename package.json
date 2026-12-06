@@ -1,0 +1,24 @@
+{
+  "name": "envoy",
+  "description": "Finds Path of Building codes on PoE guide pages and opens their loadouts in your preferred viewer.",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt -b firefox",
+    "dev:chrome": "wxt -b chrome",
+    "build": "wxt build -b firefox && wxt build -b chrome",
+    "zip": "wxt zip -b firefox && wxt zip -b chrome",
+    "postinstall": "wxt prepare",
+    "test": "vitest run",
+    "check": "tsc --noEmit",
+    "lint": "web-ext lint --source-dir .output/firefox-mv3 --self-hosted",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "web-ext": "^10.9.0",
+    "wxt": "^0.21.5"
+  }
+}
