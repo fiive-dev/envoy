@@ -34,3 +34,11 @@ Game data is bundled as `data/poe2.json` (1.4 MB), built by `prototype/tools/bui
 - PoE2 builds offer only pobb.in (no official PoE2 tree link; poeplanner's PoE2 format not built).
 - Pages that carry only node lists (maxroll planner embeds, mobalytics variants without a PoB code) show nothing.
 - Atlas trees aren't detected.
+
+## Permissions and data (after the cross-browser review, 0.0.11)
+
+- Permissions: `activeTab` and `storage` only (no `tabs`). Content scripts run only on the listed guide sites, on maxroll's and mobalytics' PoE paths. `localhost` and `127.0.0.1` are there for the test page and must not ship in a release.
+- Firefox data declaration: `websiteContent` and `browsingActivity`, because an upload sends the build and (with the credit line on) the guide page's address to the viewer. Uploads happen only on a click.
+- The credit line holds only the page's origin and path, never its query string or fragment, and can be switched off in the popup.
+- A build code is untrusted: the "Official tree" link opens only https links on pathofexile.com's tree page, and an upload reply that links to another site is refused.
+- Settings (viewer, credit) live in `storage.local`.

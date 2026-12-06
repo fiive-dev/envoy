@@ -5,7 +5,10 @@ import { withCredit, withActiveLoadout, decodePob, fetchCode, VIEWERS, loadoutLi
 
 const params = new URLSearchParams(location.search);
 const VERSION = (globalThis.browser ?? globalThis.chrome)?.runtime?.getManifest?.().version || '?';
-const saved = (() => { try { return localStorage.getItem('viewer'); } catch { return null; } })();
+// Settings live in extension storage (not localStorage, which a Chrome service worker can't read).
+const store = (globalThis.browser ?? globalThis.chrome).storage.local;
+const settings = Object.assign({ viewer: 'pobbin', credit: true }, await store.get(['viewer', 'credit']));
+const saved = settings.viewer;
 const state = {
   scan: null,
   builds: [], // { code, from, links: { viewerKey: url }, decoded }
@@ -74,7 +77,7 @@ async function go() {
       if (!b.links[key]) {
         state.busy = `Uploading to ${VIEWERS[v].name}…`; state.toast = null; state.failure = null; render();
         let code = VIEWERS[v].oneLoadout ? await withActiveLoadout(b.code, state.selected.loadout, encodePob) : b.code;
-        code = await withCredit(code, state.scan?.pageUrl, encodePob);
+        if (settings.credit) code = await withCredit(code, state.scan?.pageUrl, encodePob);
         b.links[key] = await upload(v, code, b.decoded.game);
         state.toast = `Uploaded: ${b.links[key]}`;
       }
@@ -142,7 +145,8 @@ function body() {
       ${x.upload ? `<div class="muted">${x.oneLoadout ? `${esc(x.name)} shows one loadout, so this loadout is uploaded as the active one.` : `${esc(x.name)} gets the whole build, with every loadout.`}</div>` : ''}</div>
     ${b.unmatched?.length ? `<details class="unmatched"><summary>${b.unmatched.length} thing${b.unmatched.length > 1 ? 's' : ''} not matched, listed in the build's Notes</summary><ul>${b.unmatched.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></details>` : b.unmatched ? `<div class="muted">Everything in the planner was translated.</div>` : ''}
     <button class="primary" id="go" ${ok ? '' : 'disabled'}>${esc(label)}</button>
-    ${x.upload && !b.links[state.viewer] ? `<div class="muted">Uploading makes a public page anyone with the link can see. Its notes credit this page.</div>` : ''}`;
+    ${x.upload && !b.links[state.viewer] ? `<div class="muted">Uploading makes a public page anyone with the link can see.</div>
+    <label class="muted credit"><input type="checkbox" id="credit" ${settings.credit ? 'checked' : ''}> Credit this page (address only) in the build's notes</label>` : ''}`;
 }
 
 function render() {
@@ -176,7 +180,8 @@ document.addEventListener('click', (e) => {
   if (e.target.id === 'copy-code') copy(state.failure.code);
 });
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'pick-viewer') { state.viewer = e.target.value; try { localStorage.setItem('viewer', state.viewer); } catch {} }
+  if (e.target.id === 'credit') { settings.credit = e.target.checked; store.set({ credit: settings.credit }); return; }
+  if (e.target.id === 'pick-viewer') { state.viewer = e.target.value; store.set({ viewer: state.viewer }); }
   if (e.target.id === 'pick-loadout') state.selected.loadout = +e.target.value;
   if (e.target.id === 'pick-build') state.selected = { build: +e.target.value, loadout: 0 };
   state.toast = null; state.failure = null;

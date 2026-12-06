@@ -18,6 +18,8 @@ const escXml = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '
 // Adds a credit line naming the page the build came from to the build's Notes, once (fiive-dev/envoy#11).
 export async function withCredit(code, source, encode) {
   let xml = await inflate(code);
+  // Only origin and path go into a public paste: no query string or fragment (fiive-dev/envoy review).
+  try { const u = new URL(source); source = u.origin + u.pathname; } catch { return code; }
   const line = `Shared via envoy from ${source}`;
   if (!source || xml.includes(escXml(line))) return code;
   if (/<Notes\s*\/>/.test(xml)) xml = xml.replace(/<Notes\s*\/>/, `<Notes>${escXml(line)}</Notes>`);
@@ -38,6 +40,15 @@ export async function withActiveLoadout(code, i, encode) {
   if (items) xml = xml.replace(/(<Items\b[^>]*\bactiveItemSet=")\d+"/, `$1${items}"`);
   if (skills) xml = xml.replace(/(<Skills\b[^>]*\bactiveSkillSet=")\d+"/, `$1${skills}"`);
   return encode(xml);
+}
+
+// A build code is untrusted input: only an https link on pathofexile.com's own tree page counts.
+export function isOfficialTreeLink(link) {
+  try {
+    const u = new URL(link);
+    return u.protocol === 'https:' && /^(www\.)?pathofexile\.com$/.test(u.hostname)
+      && /^\/(fullscreen-)?passive-skill-tree\/([\w.-]+\/)?[\w-]+=*$/.test(u.pathname);
+  } catch { return false; }
 }
 
 export async function decodePob(code) {
@@ -66,7 +77,7 @@ export async function decodePob(code) {
       classId: s.getAttribute('classId'),
       ascendClassId: s.getAttribute('ascendClassId'),
       nodes,
-      official: game === 'PoE1' && /pathofexile\.com\/.*passive-skill-tree\//.test(official) ? official : null,
+      official: game === 'PoE1' && isOfficialTreeLink(official) ? official : null,
       active: i + 1 === active,
     };
   });
@@ -109,15 +120,15 @@ export async function fetchCode(link) {
 // POST postFields + code, and the link is linkPrefix + the response body.
 const poe1 = (s) => s.game === 'PoE1';
 export const VIEWERS = {
-  pobbin:     { name: 'pobb.in', upload: true, supports: () => true, host: /pobb\.in/,
+  pobbin:     { name: 'pobb.in', upload: true, domain: 'pobb.in', supports: () => true, host: /pobb\.in/,
                 post: () => ({ url: 'https://pobb.in/pob/', field: '', prefix: 'https://pobb.in/' }) },
-  pobcodes:   { name: 'pob.codes', upload: true, supports: poe1, host: /pob\.codes/,
+  pobcodes:   { name: 'pob.codes', upload: true, domain: 'pob.codes', supports: poe1, host: /pob\.codes/,
                 post: () => ({ url: 'https://api.pob.codes/pob/plain', field: '', prefix: 'https://pob.codes/b/' }) },
-  poeninja:   { name: 'poe.ninja', upload: true, oneLoadout: true, supports: () => true, host: /poe\.ninja/,
+  poeninja:   { name: 'poe.ninja', upload: true, domain: 'poe.ninja', oneLoadout: true, supports: () => true, host: /poe\.ninja/,
                 post: (g) => ({ url: `https://poe.ninja/${g === 'PoE2' ? 'poe2' : 'poe1'}/pob/api/upload`, field: 'code=', prefix: '' }) },
-  maxroll:    { name: 'maxroll', upload: true, supports: () => true, host: /maxroll\.gg/,
+  maxroll:    { name: 'maxroll', upload: true, domain: 'maxroll.gg', supports: () => true, host: /maxroll\.gg/,
                 post: (g) => ({ url: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/api/pob`, field: 'pobCode=', prefix: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/pob/` }) },
-  poedbbuild: { name: 'poedb (build page)', upload: true, oneLoadout: true, supports: poe1, host: /poedb\.tw\/pob/,
+  poedbbuild: { name: 'poedb (build page)', upload: true, domain: 'poedb.tw', oneLoadout: true, supports: poe1, host: /poedb\.tw\/pob/,
                 post: () => ({ url: 'https://poedb.tw/pob/api/gen', field: '', prefix: '' }) },
   poeplanner: { name: 'poeplanner', upload: false, supports: (s) => !!s.official },
   poedb:      { name: 'poedb (tree)', upload: false, supports: (s) => !!s.official },
@@ -158,7 +169,13 @@ export async function upload(viewer, code, game) {
   }
   const text = (await res.text()).trim();
   if (!res.ok) throw new UploadError(viewer, `refused the upload (${res.status})`, { status: res.status, url: p.url, reply: text });
-  if (/^https?:\/\//.test(text)) return text;
+  if (/^https?:\/\//.test(text)) {
+    // A full link in the reply must point back at the viewer's own site before we open it.
+    let ok = false;
+    try { const u = new URL(text), d = VIEWERS[viewer].domain; ok = u.protocol === 'https:' && (u.hostname === d || u.hostname.endsWith('.' + d)); } catch {}
+    if (!ok) throw new UploadError(viewer, 'sent a link to another site', { status: res.status, url: p.url, reply: text });
+    return text;
+  }
   if (!p.prefix || !/^[\w-]{3,40}$/.test(text)) throw new UploadError(viewer, 'sent a reply envoy does not understand', { status: res.status, url: p.url, reply: text });
   return p.prefix + text;
 }
