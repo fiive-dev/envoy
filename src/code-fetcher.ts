@@ -4,13 +4,15 @@
 
 import { CODE_HOSTS, codeFromPobbinPage, sourceFor, type CodeSource } from './core/sources';
 import { encodeCode } from './core/code';
-import { parsePlanner, PlannerError, plannerBuild, plannerPatch, plannerTrees, type Planner, type PlannerGame } from './core/maxroll';
+import { parsePlanner, PlannerError, patchNewer, plannerBuild, plannerPatch, plannerTrees, type Planner, type PlannerGame } from './core/maxroll';
 import type { GameData } from './core/gear';
 
+/** `fellBack` marks a planner build that dropped to trees only; it is cached briefly, like a failure,
+ * so an update with new game data or a network blip doesn't stick for a day. */
 /** On success, `codeSource` is the link the code came from, so a viewer on
  * that same site can reuse it instead of uploading again. */
 export type Fetched =
-  | { ok: true; code: string; codeSource: string; notes?: string[]; unmatched?: number }
+  | { ok: true; code: string; codeSource: string; notes?: string[]; unmatched?: number; fellBack?: true }
   | { ok: false; reason: string };
 
 /** How planner builds are made (the reader's setting; "off" never reaches here). */
@@ -84,7 +86,7 @@ async function fromPlanner(link: string, source: CodeSource, body: string, mode:
     const code = await encodeCode(built.xml);
     if (code.length > MAX_CODE) return { ok: false, reason: 'the reply was too large' };
     const unmatched = 'unmatched' in built ? (built.unmatched as string[]).length : undefined;
-    return { ok: true, code, codeSource: link, notes: [...fallback, ...built.notes], unmatched };
+    return { ok: true, code, codeSource: link, notes: [...fallback, ...built.notes], unmatched, ...(fallback.length ? { fellBack: true as const } : {}) };
   } catch (e) {
     return { ok: false, reason: e instanceof PlannerError ? `maxroll planner: ${e.message}` : 'maxroll planner could not be read' };
   }
@@ -99,7 +101,7 @@ async function fullBuild(planner: Planner, gameData: () => Promise<GameData>) {
     return { why: 'Gear and skills: envoy could not load its game data, so this opens with trees only.' };
   }
   const patch = plannerPatch(planner);
-  if (patch && Number(patch.slice(2)) > Number(data.patch.slice(2))) {
+  if (patch && patchNewer(patch, data.patch)) {
     return { why: `Gear and skills: this planner is for patch ${patch}, newer than envoy's game data (${data.patch}), so this opens with trees only.` };
   }
   try {
@@ -139,7 +141,7 @@ export function codeBehind(link: string, deps: FetcherDeps, mode: PlannerMode = 
   if (running) return running;
   const job = (async () => {
     const got = (await deps.storage.get(key))[key] as Cached | undefined;
-    if (got && deps.now() - got.at < (got.result.ok ? CODE_TTL : FAILURE_TTL)) return got.result;
+    if (got && deps.now() - got.at < (got.result.ok && !got.result.fellBack ? CODE_TTL : FAILURE_TTL)) return got.result;
     const result = await fetchFresh(link, deps, mode);
     if (!result.ok && result.reason === REFUSED) return result;
     await deps.storage.set({ [key]: { result, at: deps.now() } satisfies Cached });

@@ -83,7 +83,7 @@ for (const u of Object.values(JSON.parse(fs.readFileSync(path.join(repoeDir, 'un
 
 // Notable passive id -> name, so an anoint (maxroll's GrantedPassive) becomes "Allocates <name>".
 const notables = {};
-const treeVersions = fs.readdirSync(path.join(pobDir, 'src/TreeData')).filter((v) => /^0_\d+$/.test(v)).sort((a, b) => +a.slice(2) - +b.slice(2));
+const treeVersions = fs.readdirSync(path.join(pobDir, 'src/TreeData')).filter((v) => /^\d+_\d+$/.test(v)).sort((a, b) => { const [am, an] = a.split('_').map(Number); const [bm, bn] = b.split('_').map(Number); return am - bm || an - bn; });
 for (const v of treeVersions) {
   const f = path.join(pobDir, 'src/TreeData', v, 'tree.lua');
   if (!fs.existsSync(f)) continue;

@@ -7,7 +7,7 @@ import type { GameData } from '../src/core/gear';
 // The bundled PoE2 game data (1.4 MB), read only when a planner's gear is translated.
 let gameData: Promise<GameData> | undefined;
 const loadGameData = () => {
-  gameData ??= fetch(browser.runtime.getURL('/data/poe2.json')).then((r) => r.json() as Promise<GameData>);
+  gameData ??= fetch(browser.runtime.getURL('/data/poe2.json')).then((r) => { if (!r.ok) throw new Error(`game data: ${r.status}`); return r.json() as Promise<GameData>; });
   gameData.catch(() => { gameData = undefined; });
   return gameData;
 };

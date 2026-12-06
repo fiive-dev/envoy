@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readBuildXml } from './build';
 import { decodeCode } from './code';
-import { parsePlanner, plannerBuild } from './maxroll';
+import { parsePlanner, patchNewer, plannerBuild } from './maxroll';
 import type { GameData } from './gear';
 import { codeBehind, type FetcherDeps } from '../code-fetcher';
 
@@ -17,6 +17,7 @@ const planner = () => parsePlanner('poe2', 'gemling01', JSON.parse(replyText));
 function deps(gameData?: () => Promise<GameData>) {
   const store = new Map<string, unknown>();
   let loads = 0;
+  let now = 0;
   const d: FetcherDeps = {
     fetch: async () => new Response(replyText),
     storage: {
@@ -24,11 +25,11 @@ function deps(gameData?: () => Promise<GameData>) {
       set: async (items) => { for (const [k, v] of Object.entries(items)) store.set(k, v); },
       remove: async (keys) => { for (const k of keys) store.delete(k); },
     },
-    now: () => 0,
+    now: () => now,
     client: 'envoy/test',
     gameData: gameData ?? (async () => { loads++; return data; }),
   };
-  return { d, loads: () => loads };
+  return { d, loads: () => loads, advance: (ms: number) => { now += ms; } };
 }
 const LINK = 'https://maxroll.gg/poe2/planner/gemling01';
 
@@ -104,6 +105,23 @@ describe('PoE2 gear and skills from maxroll', () => {
 
     const missing = await codeBehind(LINK, deps(async () => { throw new Error('404'); }).d);
     expect(missing.ok && missing.notes![0]).toMatch(/could not load its game data/);
+  });
+
+  it('tries the full build again a minute after falling back, not a day', async () => {
+    let fail = true;
+    const t = deps(async () => { if (fail) throw new Error('blip'); return data; });
+    expect((await codeBehind(LINK, t.d)).ok && (await codeBehind(LINK, t.d) as { fellBack?: true }).fellBack).toBe(true);
+    fail = false;
+    t.advance(61_000);
+    const again = await codeBehind(LINK, t.d);
+    expect(again.ok && again.notes!.some((n) => n.includes('trees only'))).toBe(false);
+  });
+
+  it('compares patches by major, then minor', () => {
+    expect(patchNewer('0.10', '0.5')).toBe(true);
+    expect(patchNewer('1.0', '0.10')).toBe(true);
+    expect(patchNewer('0.4', '0.4')).toBe(false);
+    expect(patchNewer('0.9', '1.0')).toBe(false);
   });
 
   it('[#30 E6] with the setting at Trees only, loads no game data and builds trees', async () => {

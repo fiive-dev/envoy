@@ -243,10 +243,19 @@ export function plannerTrees(p: Planner): TreesResult {
   return { xml, trees: specs.length, notes };
 }
 
-/** The PoE2 patch a planner is for ("0.4"), from its profiles' version. */
+/** The PoE2 patch a planner is for ("0.4"), from its profiles' version (major * 10000 + minor * 100 + fix). */
 export function plannerPatch(p: Planner): string | null {
-  const v = (p.data.profiles ?? []).map((x) => wholeIn(x.version, 100, 9999, 0)).filter(Boolean);
-  return v.length ? `0.${Math.floor(Math.max(...v) / 100)}` : null;
+  const v = (p.data.profiles ?? []).map((x) => wholeIn(x.version, 100, 999999, 0)).filter(Boolean);
+  if (!v.length) return null;
+  const top = Math.max(...v);
+  return `${Math.floor(top / 10000)}.${Math.floor(top / 100) % 100}`;
+}
+
+/** Compares patches like "0.10" and "1.0" by major, then minor. */
+export function patchNewer(a: string, b: string): boolean {
+  const [am = 0, an = 0] = a.split('.').map(Number);
+  const [bm = 0, bn = 0] = b.split('.').map(Number);
+  return am !== bm ? am > bm : an > bn;
 }
 
 export interface FullBuildResult extends TreesResult {
@@ -274,7 +283,7 @@ export function plannerBuild(p: Planner, data: GameData): FullBuildResult {
   let ascName = '';
   let level = 1;
   const missFor = (where: string) => (what: string) => {
-    const line = `${where}: ${what}`;
+    const line = `${where}: ${what}`.replace(/[\r\n]+/g, ' ').slice(0, 200);
     if (!unmatched.includes(line) && unmatched.length < 500) unmatched.push(line);
   };
 
@@ -309,7 +318,7 @@ export function plannerBuild(p: Planner, data: GameData): FullBuildResult {
       level = wholeIn(prof.level, 1, 100, 1);
     }
     for (let i = 0; i < count; i++) {
-      const name = String(namer[i]?.name ?? stage).trim();
+      const name = String(namer[i]?.name || stage).trim();
       const tree = trees.length === count ? trees[i] : pairWith(trees, name, i, count, defTree);
       const eq = eqs.length === count ? eqs[i] : pairWith(eqs, name, i, count, defEq);
       const step = steps.length === count && hasSkills(steps[i]!) ? steps[i] : pairWith(steps, name, i, count, defStep, hasSkills);
