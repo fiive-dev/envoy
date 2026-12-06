@@ -1,5 +1,6 @@
 import { forgetTab, recordFinds } from '../src/found-store';
-import { isFoundMessage } from '../src/messages';
+import { codeBehind, pruneCodes } from '../src/code-fetcher';
+import { isCodeBehindMessage, isFoundMessage } from '../src/messages';
 
 export default defineBackground(() => {
   // Stateless on purpose: Firefox runs this as an event page and Chrome as a
@@ -12,5 +13,17 @@ export default defineBackground(() => {
       return recordFinds(browser, tabId, message.finds);
     }
   });
+  browser.runtime.onMessage.addListener((message, sender) => {
+    // Only the extension's own pages (the popup) ask for codes.
+    if (isCodeBehindMessage(message) && sender.id === browser.runtime.id && !sender.tab) {
+      return codeBehind(message.link, {
+        fetch: (url, init) => fetch(url, init),
+        storage: browser.storage.local,
+        now: Date.now,
+        client: `envoy/${browser.runtime.getManifest().version}`,
+      });
+    }
+  });
+  browser.runtime.onStartup.addListener(() => { pruneCodes(browser.storage.local, Date.now()).catch(() => {}); });
   browser.tabs.onRemoved.addListener((tabId) => { forgetTab(browser, tabId).catch(() => {}); });
 });

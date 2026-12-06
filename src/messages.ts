@@ -9,3 +9,13 @@ export interface FoundMessage {
 export const isFoundMessage = (m: unknown): m is FoundMessage =>
   typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'found' &&
   typeof (m as { finds?: unknown }).finds === 'object';
+
+/** Popup → background: the code behind a found build's link. */
+export interface CodeBehindMessage {
+  type: 'code-behind';
+  link: string;
+}
+
+export const isCodeBehindMessage = (m: unknown): m is CodeBehindMessage =>
+  typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'code-behind' &&
+  typeof (m as { link?: unknown }).link === 'string';

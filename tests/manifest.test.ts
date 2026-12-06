@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV_HOSTS, FIREFOX_ADDON_ID, manifestFor } from '../src/manifest';
 import { GUIDE_SITES } from '../src/sites';
+import { CODE_HOSTS } from '../src/core/sources';
 
 // Builds the real extension once per browser and mode, into a temp folder.
 function built(browser: 'firefox' | 'chrome', mode: 'production' | 'development') {
@@ -44,7 +45,7 @@ describe('manifests', () => {
     for (const manifest of [firefox, chrome]) {
       expect(JSON.stringify(manifest)).not.toMatch(/localhost|127\.0\.0\.1/);
     }
-    expect(manifestFor('firefox', 'development').host_permissions).toEqual(DEV_HOSTS);
+    expect(manifestFor('firefox', 'development').host_permissions).toEqual(expect.arrayContaining(DEV_HOSTS));
   });
 
   it('asks only for storage and activeTab', () => {
@@ -58,5 +59,11 @@ describe('manifests', () => {
       expect([...manifest.content_scripts[0].matches].sort()).toEqual([...GUIDE_SITES].sort());
     }
     expect(JSON.stringify(firefox)).not.toMatch(/<all_urls>|\*:\/\/\*\//);
+  });
+
+  it('[#24 E4] may fetch only from the paste sites', () => {
+    for (const manifest of [firefox, chrome]) {
+      expect(manifest.host_permissions).toEqual(CODE_HOSTS.map((h) => `https://${h}/*`));
+    }
   });
 });

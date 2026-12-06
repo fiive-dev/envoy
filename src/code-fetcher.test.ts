@@ -1,0 +1,124 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { CODE_TTL, codeBehind, pruneCodes, type FetcherDeps } from './code-fetcher';
+import { codeFromPobbinPage, sourceFor } from './core/sources';
+
+const CODE = readFileSync(join(__dirname, '../fixtures/pob/poe1-three-loadouts.code'), 'utf8').trim();
+
+function deps(replies: Record<string, () => Response | Promise<Response>>) {
+  const store = new Map<string, unknown>();
+  let now = 1_000_000;
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const d: FetcherDeps & { advance(ms: number): void } = {
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      const reply = replies[url];
+      if (!reply) throw new TypeError('network error');
+      return reply();
+    },
+    storage: {
+      get: async (key) => (store.has(key) ? { [key]: store.get(key) } : {}),
+      set: async (items) => { for (const [k, v] of Object.entries(items)) store.set(k, v); },
+    },
+    now: () => now,
+    client: 'envoy/0.1.0',
+    advance: (ms) => { now += ms; },
+  };
+  return { d, calls, store };
+}
+
+const page = (code: string) =>
+  `<html><body><div><textarea readonly data-marker-content="">${code}</textarea></div></body></html>`;
+
+describe('codeBehind', () => {
+  it('[#24 E1] reads a pobb.in paste page\'s code, identifying itself', async () => {
+    const { d, calls } = deps({ 'https://pobb.in/AbCdEf123': () => new Response(page(CODE)) });
+    expect(await codeBehind('https://pobb.in/AbCdEf123', d)).toEqual({ ok: true, code: CODE });
+    expect(calls[0]!.init).toMatchObject({ headers: { 'X-Client': 'envoy/0.1.0' }, credentials: 'omit' });
+  });
+
+  it('[#24 E2] fetches each link once while its cached code is fresh', async () => {
+    const { d, calls } = deps({ 'https://api.pob.codes/xyz/raw': () => new Response(CODE + '\n') });
+    await codeBehind('https://pob.codes/b/xyz', d);
+    await codeBehind('https://pob.codes/b/xyz', d);
+    await Promise.all([codeBehind('https://pob.codes/b/xyz', d), codeBehind('https://pob.codes/b/xyz', d)]);
+    expect(calls).toHaveLength(1);
+    d.advance(CODE_TTL);
+    await codeBehind('https://pob.codes/b/xyz', d);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('[#24 E3] gives a reason when a link fails, per link', async () => {
+    const { d } = deps({
+      'https://maxroll.gg/poe/api/pob/gone': () => new Response('', { status: 404 }),
+      'https://poe.ninja/poe1/pob/raw/html': () => new Response('<html>not a code</html>'),
+      'https://pobb.in/NoCodeHere': () => new Response('<html></html>'),
+      'https://maxroll.gg/poe/api/pob/fine': () => new Response(CODE),
+    });
+    const results = await Promise.all([
+      codeBehind('https://maxroll.gg/poe/pob/gone', d),
+      codeBehind('https://poe.ninja/poe1/pob/html', d),
+      codeBehind('https://pobb.in/NoCodeHere', d),
+      codeBehind('https://poedb.tw/pob/offline', d),
+      codeBehind('https://maxroll.gg/poe/pob/fine', d),
+    ]);
+    expect(results).toEqual([
+      { ok: false, reason: 'maxroll.gg answered 404' },
+      { ok: false, reason: 'no PoB code there' },
+      { ok: false, reason: 'no PoB code there' },
+      { ok: false, reason: "couldn't reach poedb.tw" },
+      { ok: true, code: CODE },
+    ]);
+  });
+
+  it('[#24 E4] fetches nothing for a link off the list', async () => {
+    const { d, calls } = deps({});
+    for (const link of ['https://pastebin.com/abc', 'https://evil.example/pob/abc', 'http://pobb.in/AbCdEf123', 'https://pobb.in.evil.example/x']) {
+      expect(await codeBehind(link, d)).toEqual({ ok: false, reason: 'envoy does not read this site' });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('[#24 E5] keeps a finished fetch for a popup that closed and opened again', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const { d, calls, store } = deps({ 'https://pobb.in/Slow12345': async () => { await gate; return new Response(page(CODE)); } });
+    const first = codeBehind('https://pobb.in/Slow12345', d); // the popup that closed never reads this
+    release();
+    await first;
+    expect(store.size).toBe(1);
+    expect(await codeBehind('https://pobb.in/Slow12345', d)).toEqual({ ok: true, code: CODE });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('retries a failure after a minute, not a day', async () => {
+    let up = false;
+    const { d, calls } = deps({ 'https://api.pob.codes/flaky/raw': () => (up ? new Response(CODE) : new Response('', { status: 503 })) });
+    await codeBehind('https://pob.codes/b/flaky', d);
+    up = true;
+    expect((await codeBehind('https://pob.codes/b/flaky', d)).ok).toBe(false);
+    d.advance(60_000);
+    expect(await codeBehind('https://pob.codes/b/flaky', d)).toEqual({ ok: true, code: CODE });
+    expect(calls).toHaveLength(2);
+  });
+});
+
+describe('sources', () => {
+  it('maps each paste site to the route PoB uses', () => {
+    expect(sourceFor('https://www.pobb.in/AbCdEf123')).toEqual({ url: 'https://pobb.in/AbCdEf123', kind: 'pobbin-page' });
+    expect(sourceFor('https://maxroll.gg/poe2/pob/abc')).toEqual({ url: 'https://maxroll.gg/poe2/api/pob/abc', kind: 'text' });
+    expect(sourceFor('https://poe2db.tw/pob/abc')).toEqual({ url: 'https://poe2db.tw/pob/abc/raw', kind: 'text' });
+  });
+
+  it('reads only a well-formed code off a pobb.in page', () => {
+    expect(codeFromPobbinPage(page('eNabc-_'))).toBe('eNabc-_');
+    expect(codeFromPobbinPage(page('<script>'))).toBeNull();
+  });
+
+  it('prunes cached codes past their time', async () => {
+    const remove = vi.fn(async () => {});
+    await pruneCodes({ get: async () => ({ 'code:a': { at: 0 }, 'code:b': { at: CODE_TTL }, other: 1 }), remove }, CODE_TTL + 1);
+    expect(remove).toHaveBeenCalledWith(['code:a']);
+  });
+});
