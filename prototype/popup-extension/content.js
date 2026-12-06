@@ -21,14 +21,22 @@
     const here = location.href.split(/[?#]/)[0];
     const self = [...here.matchAll(LINK)].map((m) => m[0])[0] || null;
     if (self) links.delete(self);
-    return { pageUrl: location.href, pageTitle: document.title, codes: [...codes], links: [...links], self };
+    // maxroll guide embeds and planner pages point at a planner build ("profile").
+    const planners = new Set();
+    document.querySelectorAll('[data-poe2-profile],[data-poe-profile]').forEach((e) => {
+      if (e.dataset.poe2Profile) planners.add('poe2/' + e.dataset.poe2Profile);
+      if (e.dataset.poeProfile) planners.add('poe/' + e.dataset.poeProfile);
+    });
+    const pm = location.href.match(/maxroll\.gg\/(poe2?)\/planner\/([\w]+)/);
+    if (pm && pm[2] !== 'community') planners.add(pm[1] + '/' + pm[2]);
+    return { pageUrl: location.href, pageTitle: document.title, codes: [...codes], links: [...links], self, planners: [...planners] };
   }
 
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'scan') sendResponse(scan());
   });
 
-  const report = () => { const r = scan(); api.runtime.sendMessage({ type: 'found', count: r.codes.length + r.links.length }).catch?.(() => {}); };
+  const report = () => { const r = scan(); api.runtime.sendMessage({ type: 'found', count: r.codes.length + r.links.length + r.planners.length }).catch?.(() => {}); };
   report();
   // JS-rendered pages fill in late; look again a couple of times.
   setTimeout(report, 2500);

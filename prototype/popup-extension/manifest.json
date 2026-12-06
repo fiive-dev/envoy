@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "envoy PROTOTYPE: open PoE trees elsewhere",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Throwaway prototype. Finds Path of Building codes on guide pages and opens their trees in another viewer.",
   "action": {
     "default_popup": "popup.html",
@@ -21,7 +21,8 @@
     "https://api.pob.codes/*",
     "https://maxroll.gg/*",
     "https://poe.ninja/*",
-    "https://poedb.tw/*"
+    "https://poedb.tw/*",
+    "https://planners.maxroll.gg/*"
   ],
   "content_scripts": [
     {

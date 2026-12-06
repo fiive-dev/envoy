@@ -14,6 +14,10 @@ Open **State** at the bottom of the popup to see what it found.
 - **Whole build, by upload:** pobb.in, pob.codes (PoE1), poe.ninja, maxroll and poedb's build page (PoE1). Each **uploads only on your click**, the way Path of Building's own exporter does (`src/Modules/BuildSiteTools.lua`), and reuses the site's link when the code came from that site. Uploaded pages are public to anyone with the link. Only pobb.in's upload has been tried live; the others were tested against stubbed replies.
 - The viewer you pick is remembered for next time.
 
+## maxroll guides without a PoB code (trees only)
+
+Guide embeds (`data-poe2-profile`, `data-poe-profile`) and planner pages point at a maxroll planner build, read from `planners.maxroll.gg/profiles/load/<game>/<id>`. `maxroll.js` replays each passive variant's history into one PoB tree set titled "Profile · Variant {n}", with PoE2 attribute choices and weapon-set nodes, and the guide's active profile opening first. Gear and skills aren't translated yet. PoE1 masteries are left out (maxroll stores an index that needs tree data). Not yet confirmed to load in Path of Building.
+
 ## Load it
 
 **Firefox:** `about:debugging#/runtime/this-firefox` → Load Temporary Add-on… → pick `manifest.json`. It stays until Firefox restarts. If the badge never appears, open `about:addons` → the extension → Permissions and turn on site access (Firefox asks for host permissions separately in Manifest V3).

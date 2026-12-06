@@ -19,7 +19,8 @@ export async function decodePob(code) {
     const official = (s.querySelector('URL')?.textContent || '').trim();
     const nodes = (s.getAttribute('nodes') || '').split(',').filter(Boolean).length;
     return {
-      title: s.getAttribute('title') || `Tree ${i + 1}`,
+      // PoB pairs loadouts by a {n} tag in titles; hide it in the popup.
+      title: (s.getAttribute('title') || `Tree ${i + 1}`).replace(/\s*\{[\d,\s]+\}\s*$/, ''),
       game,
       kind: 'passive',
       treeVersion: s.getAttribute('treeVersion') || '',

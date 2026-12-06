@@ -1,4 +1,5 @@
 // PROTOTYPE: the popup (layout B, chosen by fiive 2026-12-05): pick a viewer and a stage, one big button.
+import { loadProfile, toPobXml, encodePob } from './maxroll.js';
 import { decodePob, fetchCode, VIEWERS, stageLink, viewerForLink, upload, openTab, scanActiveTab } from './lib.js';
 
 const params = new URLSearchParams(location.search);
@@ -24,11 +25,20 @@ async function load() {
     const v = link && viewerForLink(link);
     if (v) b.links[v] = link;
     byCode.set(code, b);
+    return b;
   };
   for (const code of state.scan.codes) add(code, 'on this page', state.scan.self);
   await Promise.all(state.scan.links.map(async (link) => {
     try { add(await fetchCode(link), link, link); }
     catch (e) { state.errors.push(`${link}: ${e.message}`); }
+  }));
+  await Promise.all((state.scan.planners || []).map(async (ref) => {
+    const [game, id] = ref.split('/');
+    try {
+      const p = await loadProfile(game, id);
+      const b = add(await encodePob(toPobXml(p)), `https://maxroll.gg/${game}/planner/${id}`, null);
+      b.plannerName = p.name;
+    } catch (e) { state.errors.push(`maxroll planner ${id}: ${e.message}`); }
   }));
   state.builds = [...byCode.values()];
   for (const b of state.builds) {
@@ -60,7 +70,7 @@ async function go() {
   state.busy = null; render();
 }
 
-const buildLabel = (b) => { const d = b.decoded; return `${d.ascendancy || d.className}${d.level ? ' lvl ' + d.level : ''} · ${d.game}`; };
+const buildLabel = (b) => { const d = b.decoded; return `${b.plannerName ? b.plannerName + ' (trees only) · ' : ''}${d.ascendancy || d.className}${d.level ? ' lvl ' + d.level : ''} · ${d.game}`; };
 const fromLabel = (b) => b.from === 'on this page' ? 'on this page' : new URL(b.from).host;
 
 function viewerOptions(b, s) {
