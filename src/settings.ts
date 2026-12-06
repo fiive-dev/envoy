@@ -25,7 +25,10 @@ export const DEFAULTS: Settings = {
   planners: 'on',
 };
 
-const KEY = 'settings';
+// Each setting under its own key, so two pages saving different settings at
+// once can't undo each other.
+const keyOf = (name: string) => `setting:${name}`;
+const ALL_KEYS = [...VIEWER_KEYS.map((k) => keyOf(`viewer.${k}`)), keyOf('credit'), keyOf('planners')];
 
 export const viewersForKind = (key: ViewerKey) => {
   const [game, kind] = key.split('.') as [Game, TreeKind];
@@ -49,16 +52,29 @@ export function clean(stored: unknown): Settings {
 }
 
 export interface SettingsStorage {
-  get(key: string): Promise<Record<string, unknown>>;
+  get(keys: string[]): Promise<Record<string, unknown>>;
   set(items: Record<string, unknown>): Promise<void>;
 }
 
-export async function loadSettings(sync: SettingsStorage): Promise<Settings> {
-  return clean((await sync.get(KEY))[KEY]);
+function flatten(s: Settings): Record<string, unknown> {
+  const out: Record<string, unknown> = { [keyOf('credit')]: s.credit, [keyOf('planners')]: s.planners };
+  for (const k of VIEWER_KEYS) out[keyOf(`viewer.${k}`)] = s.viewers[k];
+  return out;
 }
 
+export async function loadSettings(sync: SettingsStorage): Promise<Settings> {
+  const got = await sync.get(ALL_KEYS);
+  const viewers: Record<string, unknown> = {};
+  for (const k of VIEWER_KEYS) viewers[k] = got[keyOf(`viewer.${k}`)];
+  return clean({ viewers, credit: got[keyOf('credit')], planners: got[keyOf('planners')] });
+}
+
+/** Saves only the settings that changed; writes nothing when none did. */
 export async function saveSettings(sync: SettingsStorage, change: (s: Settings) => Settings): Promise<Settings> {
-  const next = clean(change(await loadSettings(sync)));
-  await sync.set({ [KEY]: next });
+  const before = await loadSettings(sync);
+  const next = clean(change(before));
+  const old = flatten(before);
+  const changed = Object.fromEntries(Object.entries(flatten(next)).filter(([k, v]) => old[k] !== v));
+  if (Object.keys(changed).length) await sync.set(changed);
   return next;
 }

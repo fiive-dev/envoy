@@ -9,7 +9,7 @@ import { clean, DEFAULTS, loadSettings, saveSettings, VIEWER_KEYS, viewersForKin
 function fakeSync() {
   const map = new Map<string, unknown>();
   const sync: SettingsStorage = {
-    get: async (k) => (map.has(k) ? { [k]: structuredClone(map.get(k)) } : {}),
+    get: async (keys) => Object.fromEntries(keys.filter((k) => map.has(k)).map((k) => [k, structuredClone(map.get(k))])),
     set: async (items) => { for (const [k, v] of Object.entries(items)) map.set(k, structuredClone(v)); },
   };
   return { sync, map };
@@ -89,6 +89,18 @@ describe('settings', () => {
     radios[2]!.checked = true;
     radios[2]!.dispatchEvent(new Event('change'));
     expect(saved!.planners).toBe('off');
+  });
+
+  it('saves only what changed, so pages saving different settings don\'t undo each other', async () => {
+    const { sync, map } = fakeSync();
+    await Promise.all([
+      saveSettings(sync, (s) => ({ ...s, credit: false })),
+      saveSettings(sync, (s) => ({ ...s, planners: 'trees' })),
+    ]);
+    expect(await loadSettings(sync)).toMatchObject({ credit: false, planners: 'trees' });
+    const writes = map.size;
+    await saveSettings(sync, (s) => s);
+    expect(map.size).toBe(writes);
   });
 
   it('the credit line switch saves', () => {

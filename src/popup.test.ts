@@ -289,7 +289,7 @@ describe('popup uploads', () => {
 function fakeSync() {
   const map = new Map<string, unknown>();
   const sync: SettingsStorage = {
-    get: async (k) => (map.has(k) ? { [k]: map.get(k) } : {}),
+    get: async (keys) => Object.fromEntries(keys.filter((k) => map.has(k)).map((k) => [k, map.get(k)])),
     set: async (items) => { for (const [k, v] of Object.entries(items)) map.set(k, structuredClone(v)); },
   };
   return { sync, local: sync };

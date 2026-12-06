@@ -113,7 +113,7 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
       state.credit = on;
       state.failure = undefined;
       creditTurn++;
-      await deps.saveSettings((s) => ({ ...s, credit: on }));
+      await deps.saveSettings((s) => ({ ...s, credit: on })).catch(() => {});
       await Promise.all(state.builds.map((_, i) => checkUploads(i)));
       update();
     },
@@ -154,7 +154,8 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
       update();
       // The viewer used becomes the preference for this game and tree kind.
       const l = b.build.loadouts[choice.loadout]!;
-      await deps.saveSettings((s) => ({ ...s, viewers: { ...s.viewers, [`${l.game}.${l.kind}`]: choice.viewer } }));
+      // A failed save (sync quotas) must not stop the viewer opening.
+      await deps.saveSettings((s) => ({ ...s, viewers: { ...s.viewers, [`${l.game}.${l.kind}`]: choice.viewer } })).catch(() => {});
       await deps.openTab(href);
       deps.close();
     },
