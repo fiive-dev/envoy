@@ -21,7 +21,7 @@ export function decodeEntities(s: string): string {
       const n = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return Number.isFinite(n) && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
     }
-    return ENTITIES[e] ?? whole;
+    return Object.hasOwn(ENTITIES, e) ? ENTITIES[e]! : whole;
   });
 }
 

@@ -56,21 +56,40 @@ export function isOfficialTreeLink(link: string): boolean {
     u.username === '' &&
     u.password === '' &&
     u.port === '' &&
+    u.search === '' &&
+    u.hash === '' &&
     /^\/(fullscreen-)?passive-skill-tree\/([\w.-]+\/)?[\w-]+=*$/.test(u.pathname)
   );
 }
 
-const TAG = /\s*\{([\d,\s]+)\}\s*$/;
+// PoB's own pattern, `%{([%w,]+)%}`: letters, digits and commas. No leading
+// `\s*`, so a crafted title can't make the match slow.
+const TAG = /\{([A-Za-z0-9,]+)\}/;
+/** Longer titles are cut: a title is shown in a popup, never needs more. */
+export const MAX_TITLE_LENGTH = 500;
 
 function tagsOf(title: string): string[] {
-  return title.match(TAG)?.[1]!.split(',').map((t) => t.trim()).filter(Boolean) ?? [];
+  return title.match(TAG)?.[1]!.split(',').filter(Boolean) ?? [];
 }
 
-/** Finds the set (item or skill) that pairs with a tree tagged `tag`. */
-function pairedSet(sets: XmlElement[], tag: string | undefined): string | null {
+const withoutTag = (title: string) => title.replace(TAG, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Finds the item or skill set that goes with a tree, the way PoB pairs them:
+ * a kind with only one set goes with every tree; otherwise the set whose
+ * `{ids}` share one of the tree's ids; untagged, the set with the same title.
+ */
+function pairedSet(sets: XmlElement[], treeTitle: string, treeIds: string[]): string | null {
   if (sets.length === 1) return sets[0]!.attrs.id ?? null;
-  if (!tag) return null;
-  return sets.find((s) => tagsOf(s.attrs.title ?? '').includes(tag))?.attrs.id ?? null;
+  const match = treeIds.length
+    ? sets.find((s) => tagsOf(s.attrs.title ?? '').some((id) => treeIds.includes(id)))
+    : sets.find((s) => (s.attrs.title ?? '') === treeTitle);
+  return match?.attrs.id ?? null;
+}
+
+/** The link as the URL parser reads it, if it is an official tree link. */
+function officialLinkOf(link: string): string | null {
+  return isOfficialTreeLink(link) ? new URL(link).href : null;
 }
 
 /** Reads a PoB XML document. Never throws. */
@@ -96,11 +115,11 @@ export function readBuildXml(xml: string): ReadResult {
   const level = Number(build?.attrs.level);
 
   const loadouts = specs.map((spec, i): Loadout => {
-    const rawTitle = spec.attrs.title ?? '';
-    const title = rawTitle.replace(TAG, '').trim() || `Tree ${i + 1}`;
+    const rawTitle = (spec.attrs.title ?? '').slice(0, MAX_TITLE_LENGTH);
+    const title = withoutTag(rawTitle) || `Tree ${i + 1}`;
     const dot = title.indexOf('·');
     const link = child(spec, 'URL')?.text.trim() ?? '';
-    const tag = tagsOf(rawTitle)[0];
+    const ids = tagsOf(rawTitle);
     return {
       title,
       stage: dot > 0 ? title.slice(0, dot).trim() : '',
@@ -109,11 +128,11 @@ export function readBuildXml(xml: string): ReadResult {
       treeVersion: spec.attrs.treeVersion ?? '',
       className,
       ascendancy,
-      officialLink: game === 'PoE1' && isOfficialTreeLink(link) ? link : null,
+      officialLink: game === 'PoE1' ? officialLinkOf(link) : null,
       active: i + 1 === active,
       specIndex: i + 1,
-      itemSetId: pairedSet(itemSets, tag),
-      skillSetId: pairedSet(skillSets, tag),
+      itemSetId: pairedSet(itemSets, rawTitle, ids),
+      skillSetId: pairedSet(skillSets, rawTitle, ids),
     };
   });
 

@@ -7,6 +7,7 @@
 		<Spec title="Script" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>javascript:alert(1)//https://www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
 		<Spec title="Other page" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://www.pathofexile.com/account/view-profile/x</URL></Spec>
 		<Spec title="With login" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://user@www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
+		<Spec title="With query" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://www.pathofexile.com/passive-skill-tree/AAAABgIA?track=1</URL></Spec>
 		<Spec title="Good" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
 	</Tree>
 </PathOfBuilding>

@@ -56,6 +56,7 @@ describe('readCode', () => {
       Script: null,
       'Other page': null,
       'With login': null,
+      'With query': null,
       Good: 'https://www.pathofexile.com/passive-skill-tree/AAAABgIA',
     });
   });
@@ -68,6 +69,7 @@ describe('readCode', () => {
     const cases = {
       empty: '',
       words: 'hello there, not a code',
+      badLength: 'AAAAA',
       truncated: good.slice(0, good.length / 2),
       tooLong: 'A'.repeat(MAX_CODE_LENGTH + 1),
       inflatesTooFar: huge,
@@ -95,7 +97,7 @@ describe('readCode', () => {
     const dir = __dirname;
     for (const file of readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
       const source = readFileSync(join(dir, file), 'utf8');
-      const imports = [...source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)].map((m) => m[1]);
+      const imports = [...source.matchAll(/(?:\bfrom\s+|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g)].map((m) => m[1]);
       for (const spec of imports) expect(spec, `${file} imports ${spec}`).toMatch(/^\.\/[\w-]+$/);
       const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       expect(code, file).not.toMatch(/\b(document|window|DOMParser|browser|chrome)\./);
@@ -104,6 +106,42 @@ describe('readCode', () => {
 });
 
 describe('readBuildXml', () => {
+  const tree = (title: string) => `<Spec title="${title}" treeVersion="3_30"/>`;
+  const sets = (kind: 'Item' | 'Skill', titles: string[]) =>
+    titles.map((t, i) => `<${kind}Set id="${i + 1}" title="${t}"/>`).join('');
+  const pairs = (trees: string[], items: string[], skills: string[]) => {
+    const result = readBuildXml(
+      `<PathOfBuilding><Tree>${trees.map(tree).join('')}</Tree><Items>${sets('Item', items)}</Items><Skills>${sets('Skill', skills)}</Skills></PathOfBuilding>`,
+    );
+    if (!result.ok) throw new Error(result.reason);
+    return result.build.loadouts.map((l) => [l.title, l.itemSetId, l.skillSetId]);
+  };
+
+  it('pairs sets the way PoB does: letter ids, id lists, and equal titles without ids', () => {
+    expect(pairs(['A {a}', 'B {b}'], ['Gear {b}', 'Gear {a}'], ['Gems {a,b}', 'Other {c}'])).toEqual([
+      ['A', '2', '1'],
+      ['B', '1', '1'],
+    ]);
+    expect(pairs(['Both {1,2}'], ['One {3}', 'Two {2}'], ['Solo'])).toEqual([['Both', '2', '1']]);
+    expect(pairs(['Leveling', 'Endgame'], ['Endgame', 'Leveling'], ['Leveling', 'Other'])).toEqual([
+      ['Leveling', '2', '1'],
+      ['Endgame', '1', null],
+    ]);
+  });
+
+  it('reads a crafted, very long title quickly and cuts it short', () => {
+    const title = ' '.repeat(1_000_000) + 'x';
+    const started = performance.now();
+    const result = readBuildXml(`<PathOfBuilding><Tree>${tree(title)}</Tree></PathOfBuilding>`);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(result.ok && result.build.loadouts[0]!.title).toBe('Tree 1');
+  });
+
+  it('leaves unknown entities, even ones named like object properties, as written', () => {
+    const result = readBuildXml('<PathOfBuilding><Tree>' + tree('&constructor; &bogus;') + '</Tree></PathOfBuilding>');
+    expect(result.ok && result.build.loadouts[0]!.title).toBe('&constructor; &bogus;');
+  });
+
   it('keeps XML entities in titles as text', () => {
     const result = readBuildXml(
       '<PathOfBuilding><Tree><Spec title="&lt;b&gt;Boss&lt;/b&gt; {1}" treeVersion="3_30"/></Tree></PathOfBuilding>',
@@ -114,5 +152,12 @@ describe('readBuildXml', () => {
   it('names untitled trees by position', () => {
     const result = readBuildXml('<PathOfBuilding><Tree><Spec/><Spec/></Tree></PathOfBuilding>');
     expect(result.ok && result.build.loadouts.map((l) => l.title)).toEqual(['Tree 1', 'Tree 2']);
+  });
+});
+
+describe('decodeCode', () => {
+  it('throws only CodeError for input that is not base64', async () => {
+    const { CodeError } = await import('./code');
+    await expect(decodeCode('AAAAA')).rejects.toBeInstanceOf(CodeError);
   });
 });

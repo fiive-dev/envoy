@@ -13,7 +13,7 @@ function fromBase64Url(code: string): Uint8Array {
   // PoB's own decoder ignores padding, whitespace and anything outside the
   // alphabet; we're stricter about stray characters, looser about padding.
   const b64 = code.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
-  if (!/^[A-Za-z0-9+/]+$/.test(b64)) throw new CodeError('not base64');
+  if (!/^[A-Za-z0-9+/]+$/.test(b64) || b64.length % 4 === 1) throw new CodeError('not base64');
   const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);

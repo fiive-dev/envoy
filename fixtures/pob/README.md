@@ -4,4 +4,4 @@ Made-up builds in Path of Building's XML format, each with a `.code` beside it: 
 
 - `poe1-three-loadouts`: PoE1, three trees with official links, item sets paired by `{n}` tags, one skill set for all.
 - `poe1-untrusted-links`: PoE1 trees whose `<URL>` is not a real official tree link, and one that is.
-- `poe2-two-loadouts`: PoE2, copied from `research/example-poe2.xml`.
+- `poe2-two-loadouts`: PoE2, from `research/example-poe2.xml`, plus an official-looking `<URL>` on the first tree (PoE2 has no official links, so envoy must ignore it).
