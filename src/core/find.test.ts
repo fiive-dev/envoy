@@ -58,6 +58,18 @@ describe('findBuilds', () => {
     expect(findBuilds(page({ hrefs })).builds).toHaveLength(50);
   });
 
+  it('[#29 E1] finds maxroll planner embeds and planner pages as builds', () => {
+    const finds = findBuilds(page({
+      url: 'https://maxroll.gg/poe2/planner/abc123?x=1',
+      planners: ['poe2/gemling01', 'poe/duel0001', 'poe2/gemling01', 'poe2/<bad>'],
+    }));
+    expect(finds.builds).toEqual([
+      { link: 'https://maxroll.gg/poe2/planner/gemling01' },
+      { link: 'https://maxroll.gg/poe/planner/duel0001' },
+      { link: 'https://maxroll.gg/poe2/planner/abc123' },
+    ]);
+  });
+
   it('ignores short base64-looking text and non-https links', () => {
     const finds = findBuilds(page({ text: 'eNotACode', hrefs: ['http://pobb.in/AbCdEf123'] }));
     expect(finds.builds).toEqual([]);

@@ -11,6 +11,8 @@ export interface PageSnapshot {
   hrefs: string[];
   /** The page's text, including inline scripts' page state (mobalytics). */
   text: string;
+  /** maxroll planner embeds on the page, as "poe/<id>" or "poe2/<id>". */
+  planners?: string[];
 }
 
 /** One build found on a page: a code read off it, or a link to one, or both. */
@@ -65,6 +67,13 @@ export function findBuilds(page: PageSnapshot): PageFinds {
     for (const code of codes) builds.push({ code });
   }
   for (const link of links) builds.push({ link });
+
+  // maxroll guide embeds and planner pages point at a planner build.
+  const planners = new Set<string>();
+  for (const ref of page.planners ?? []) if (/^poe2?\/\w{3,40}$/.test(ref)) planners.add(`https://maxroll.gg/${ref.replace('/', '/planner/')}`);
+  const here = pageKey(page.url).match(/^https:\/\/maxroll\.gg\/(poe2?)\/planner\/(\w{3,40})$/);
+  if (here && here[2] !== 'community') planners.add(here[0]);
+  for (const link of planners) builds.push({ link });
 
   return { url: page.url, title: page.title.slice(0, 300), builds: builds.slice(0, MAX_BUILDS) };
 }

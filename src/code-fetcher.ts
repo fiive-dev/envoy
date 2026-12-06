@@ -2,7 +2,9 @@
 // caches it so reopening the popup doesn't fetch again. Results land in
 // storage, so a popup closed mid-fetch finds them when it opens again.
 
-import { CODE_HOSTS, codeFromPobbinPage, sourceFor } from './core/sources';
+import { CODE_HOSTS, codeFromPobbinPage, sourceFor, type CodeSource } from './core/sources';
+import { encodeCode } from './core/code';
+import { parsePlanner, PlannerError, plannerTrees, type PlannerGame } from './core/maxroll';
 
 /** On success, `codeSource` is the link the code came from, so a viewer on
  * that same site can reuse it instead of uploading again. */
@@ -49,11 +51,25 @@ async function fetchFresh(link: string, deps: FetcherDeps): Promise<Fetched> {
   if (!res.ok) return { ok: false, reason: `${new URL(source.url).hostname} answered ${res.status}` };
   const body = await readCapped(res, MAX_CODE * 4);
   if (body === null) return { ok: false, reason: 'the reply was too large' };
+  if (source.kind === 'maxroll-planner') return fromPlanner(link, source, body);
   const code = source.kind === 'pobbin-page' ? codeFromPobbinPage(body) : body.trim();
   if (!code || code.length > MAX_CODE || !/^[\w-]+=*$/.test(code)) {
     return { ok: false, reason: 'no PoB code there' };
   }
   return { ok: true, code, codeSource: link };
+}
+
+/** A maxroll planner's JSON, as a trees-only PoB build (#29). */
+async function fromPlanner(link: string, source: CodeSource, body: string): Promise<Fetched> {
+  const [, game, id] = new URL(source.url).pathname.match(/\/(poe2?)\/(\w+)$/) ?? [];
+  try {
+    const planner = parsePlanner(game as PlannerGame, id!, JSON.parse(body));
+    const code = await encodeCode(plannerTrees(planner).xml);
+    if (code.length > MAX_CODE) return { ok: false, reason: 'the reply was too large' };
+    return { ok: true, code, codeSource: link };
+  } catch (e) {
+    return { ok: false, reason: e instanceof PlannerError ? `maxroll planner: ${e.message}` : 'maxroll sent something that is not a planner' };
+  }
 }
 
 /** The reply's text, or null once it passes `limit` bytes (stops reading there). */

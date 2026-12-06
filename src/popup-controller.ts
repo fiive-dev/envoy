@@ -7,6 +7,7 @@ import type { Fetched } from './code-fetcher';
 import type { UploadRequest, Uploaded } from './uploader';
 import { actionFor, settle, type Action, type Choice, type PopupBuild } from './popup-model';
 import { DEFAULTS, type Settings } from './settings';
+import { isPlannerLink } from './core/sources';
 
 
 export interface PopupDeps {
@@ -96,7 +97,8 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
       state.credit = settings.credit;
       state.pageUrl = finds?.url ?? '';
       state.pageTitle = finds?.title ?? '';
-      const refs = finds?.builds ?? [];
+      // "Build gear and skills from planners: Off" leaves planner builds out (#27, #29).
+      const refs = (finds?.builds ?? []).filter((r) => settings.planners !== 'off' || !r.link || !isPlannerLink(r.link));
       state.builds = refs.map((r): PopupBuild => ({ state: 'loading', link: r.link ?? 'this page' }));
       update();
       await Promise.all(refs.map((r, i) => resolve(r, i)));
