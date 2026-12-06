@@ -45,6 +45,26 @@ function replay(history) {
   return { nodes: [...nodes], sets: { 1: [...sets[1]].filter((n) => nodes.has(n)), 2: [...sets[2]].filter((n) => nodes.has(n)) } };
 }
 
+// PoB2's numeric ascendClassId: the ascendancy's position in its class, per tree version
+// (research/pob-build-format.md). PoB itself keys on ascendancyInternalId; pobb.in reads the number.
+const POE2_ASC_POS = {
+  '0_5': { Witch1: 1, Witch2: 2, Witch3: 3, Witch3b: 4, Ranger1: 1, Ranger3: 2, Warrior1: 1, Warrior2: 2, Warrior3: 3,
+    Sorceress1: 1, Sorceress2: 2, Sorceress3: 3, Huntress1: 1, Huntress2: 2, Huntress3: 3, Mercenary1: 1, Mercenary2: 2,
+    Mercenary3: 3, Monk1: 1, Monk2: 2, Monk3: 3, Druid1: 1, Druid2: 2 },
+  '0_4': { Huntress1: 1, Huntress3: 2, Monk2: 1, Monk3: 2 },
+};
+const ascPos = (tv, asc) => POE2_ASC_POS[tv]?.[asc] ?? POE2_ASC_POS['0_5'][asc] ?? 0;
+
+// The official tree link PoB2 writes into every spec (PassiveSpec.lua EncodeURL). pobb.in only draws
+// a tree preview when the spec has one starting https://www.pathofexile.com.
+export function officialTreeUrl(classId, ascId, nodes) {
+  const ids = [...new Set(nodes)].filter((n) => n < 65536).sort((a, b) => a - b).slice(0, 255);
+  const bytes = [0, 0, 0, 6, classId, ascId, ids.length];
+  for (const n of ids) bytes.push(n >> 8, n & 255);
+  bytes.push(0, 0); // no cluster nodes, no masteries
+  return 'https://www.pathofexile.com/passive-skill-tree/' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
+}
+
 function poe2Spec(title, profile, variant) {
   const asc = profile.ascendancy || '';
   const cls = asc.replace(/\d+\w?$/, '');
@@ -55,7 +75,9 @@ function poe2Spec(title, profile, variant) {
   const { nodes, sets } = replay(variant.history);
   const attr = { 0: [], 1: [], 2: [] };
   for (const [n, a] of Object.entries(variant.attributes || {})) if (nodes.includes(+n) && attr[a]) attr[a].push(n);
-  return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" classInternalId="${classId}" ascendancyInternalId="${esc(asc)}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects="">
+  const ascId = ascPos(tv, asc);
+  return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" classInternalId="${classId}" ascendancyInternalId="${esc(asc)}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects="">
+      <URL>${officialTreeUrl(classId, ascId, nodes)}</URL>
       ${sets[1].length ? `<WeaponSet1 nodes="${sets[1].join(',')}"/>` : ''}${sets[2].length ? `<WeaponSet2 nodes="${sets[2].join(',')}"/>` : ''}
       <Sockets/><Overrides><AttributeOverride strNodes="${attr[0].join(',')}" dexNodes="${attr[1].join(',')}" intNodes="${attr[2].join(',')}"/></Overrides>
     </Spec>`;
@@ -67,7 +89,7 @@ function poe1Spec(title, cls, ascName, version, nodes) {
   const ascId = POE1_ASC[classId].indexOf(ascName) + 1; // 0 = none
   const tv = version >= 1000 ? `3_${Math.floor(version / 10) % 100}` : `3_${version % 100}`;
   // Masteries are left out: maxroll stores an index into the node's effects, which needs tree data.
-  return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects=""><Sockets/></Spec>`;
+  return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects=""><URL>${officialTreeUrl(classId, ascId, nodes)}</URL><Sockets/></Spec>`;
 }
 
 // One tree set per passive variant, titled "Profile · Variant {n}" so later gear and skill sets can pair by {n}.
