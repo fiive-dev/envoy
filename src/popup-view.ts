@@ -75,6 +75,9 @@ export function render(root: HTMLElement, s: ViewState, on: Handlers) {
     viewerPick.addEventListener('change', () => on.choose({ viewer: viewerPick.value }));
     out.push(h('div', { class: 'field' }, h('label', { for: 'pick-viewer' }, 'Viewer'), viewerPick));
 
+    if (b.unmatched) out.push(h('p', { class: 'muted unmatched' }, `${b.unmatched} thing${b.unmatched > 1 ? 's' : ''} not matched to envoy's game data, listed in the build's notes.`));
+    for (const note of b.notes ?? []) out.push(h('p', { class: 'muted note' }, note));
+
     const a = s.action!;
     const go = h('button', { class: 'primary', id: 'go', disabled: (!a.href && !a.upload) || !!s.busy }, s.busy ?? a.label);
     go.addEventListener('click', () => on.go());

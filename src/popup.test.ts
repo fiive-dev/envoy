@@ -88,6 +88,13 @@ describe('popup', () => {
     expect(root.querySelector('#go')!.hasAttribute('disabled')).toBe(false);
   });
 
+  it('[#30 E2] shows how many things weren\'t matched, and why a planner fell back to trees, before upload', () => {
+    const b: PopupBuild = { ...(ready(poe2) as Extract<PopupBuild, { state: 'ready' }>), unmatched: 3, notes: ['Gear and skills: this planner is for patch 0.6, newer than envoy\'s game data (0.5), so this opens with trees only.'] };
+    const text = shown({ builds: [b] }).textContent!;
+    expect(text).toContain("3 things not matched to envoy's game data, listed in the build's notes.");
+    expect(text).toContain('so this opens with trees only.');
+  });
+
   it('starts on the build\'s active loadout', () => {
     expect(settle([ready(poe1)], {}, undefined)!.loadout).toBe(2);
   });

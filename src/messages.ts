@@ -14,6 +14,8 @@ export const isFoundMessage = (m: unknown): m is FoundMessage =>
 export interface CodeBehindMessage {
   type: 'code-behind';
   link: string;
+  /** How to build planner builds (#27): with gear and skills, or trees only. */
+  planners?: 'on' | 'trees';
 }
 
 export const isCodeBehindMessage = (m: unknown): m is CodeBehindMessage =>

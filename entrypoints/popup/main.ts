@@ -16,7 +16,7 @@ const popup = createPopup(
       const [tab] = testTab ? [await browser.tabs.get(testTab)] : await browser.tabs.query({ active: true, currentWindow: true });
       return tab?.id !== undefined && tab.url ? findsFor(browser, tab.id, tab.url) : null;
     },
-    codeBehind: (link) => browser.runtime.sendMessage({ type: 'code-behind', link } satisfies CodeBehindMessage) as Promise<Fetched | null>,
+    codeBehind: (link, planners) => browser.runtime.sendMessage({ type: 'code-behind', link, planners } satisfies CodeBehindMessage) as Promise<Fetched | null>,
     upload: (req) => browser.runtime.sendMessage({ type: 'upload', ...req } satisfies UploadMessage) as Promise<Uploaded | null>,
     uploadedLink: (req) => cachedUpload(req, browser.storage.local),
     settings: () => loadSettings(browser.storage.sync),

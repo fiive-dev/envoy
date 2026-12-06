@@ -7,7 +7,7 @@ import { existingLink, viewerById, viewersFor, type Viewer } from './viewers';
 export type PopupBuild =
   | { state: 'loading'; link: string }
   | { state: 'failed'; link?: string; reason: string }
-  | { state: 'ready'; build: BuildContent; code: string; codeSource?: string; from: string; uploads?: Record<string, string> };
+  | { state: 'ready'; build: BuildContent; code: string; codeSource?: string; from: string; uploads?: Record<string, string>; notes?: string[]; unmatched?: number };
 
 export interface Choice {
   build: number;

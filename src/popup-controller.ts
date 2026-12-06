@@ -13,7 +13,7 @@ import { isPlannerLink } from './core/sources';
 export interface PopupDeps {
   /** The finds for the tab the popup belongs to. */
   finds(): Promise<PageFinds | null>;
-  codeBehind(link: string): Promise<Fetched | null>;
+  codeBehind(link: string, planners: 'on' | 'trees'): Promise<Fetched | null>;
   settings(): Promise<Settings>;
   saveSettings(change: (s: Settings) => Settings): Promise<void>;
   upload(req: UploadRequest): Promise<Uploaded | null>;
@@ -72,18 +72,20 @@ export function createPopup(deps: PopupDeps, onChange: (s: PopupState) => void) 
   async function resolve(ref: FoundRef, i: number) {
     let code = ref.code;
     let codeSource = ref.link;
+    let extra: { notes?: string[]; unmatched?: number } = {};
     if (!code && ref.link) {
-      const fetched = await deps.codeBehind(ref.link).catch(() => null);
+      const fetched = await deps.codeBehind(ref.link, settings.planners === 'trees' ? 'trees' : 'on').catch(() => null);
       if (!fetched || !fetched.ok) {
         state.builds[i] = { state: 'failed', link: ref.link, reason: fetched?.reason ?? 'envoy could not ask for it' };
         return update();
       }
       code = fetched.code;
       codeSource = fetched.codeSource;
+      extra = { notes: fetched.notes, unmatched: fetched.unmatched };
     }
     const read = await readCode(code ?? '');
     state.builds[i] = read.ok
-      ? { state: 'ready', build: read.build, code: code!, codeSource, from: ref.code ? 'on this page' : new URL(ref.link!).host }
+      ? { state: 'ready', build: read.build, code: code!, codeSource, from: ref.code ? 'on this page' : new URL(ref.link!).host, ...extra }
       : { state: 'failed', link: ref.link, reason: read.reason };
     await checkUploads(i);
     update();
