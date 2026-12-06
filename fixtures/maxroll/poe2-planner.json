@@ -1,0 +1,6 @@
+{
+ "id": "gemling01",
+ "name": "Gemling Legionnaire Guide (made up)",
+ "class": "StrDexFourb",
+ "data": "{\"profiles\": [{\"id\": \"a\", \"name\": \"Campaign\", \"class\": \"StrDexFourb\", \"ascendancy\": \"Mercenary3\", \"version\": 404, \"level\": 52, \"passives\": {\"active\": 0, \"variants\": [{\"name\": \"Campaign (1-52)\", \"history\": [59915, 7741, 2455, 48588, 13081], \"attributes\": {\"7741\": 2, \"59915\": 2}}]}}, {\"id\": \"b\", \"name\": \"Mapping\", \"class\": \"StrDexFourb\", \"ascendancy\": \"Mercenary3\", \"version\": 404, \"level\": 95, \"passives\": {\"active\": 1, \"variants\": [{\"name\": \"Brass Dome\", \"history\": [59915, 7741, 2455, 48588, 13081, 44605, {\"remove\": [2455, 13081]}, {\"id\": 59661, \"set\": 1}, {\"id\": 48588, \"set\": 2}], \"attributes\": {\"7741\": 1}}, {\"name\": \"Loreweave Setup\", \"history\": [59915, 7741, 44605, 8092, {\"add\": [41210, 43578]}]}, {\"name\": \"Alternate\", \"history\": [59915, 7741, 49657]}]}}, {\"id\": \"c\", \"name\": \"Hidden draft\", \"ascendancy\": \"Mercenary3\", \"version\": 404, \"hidden\": true, \"passives\": {\"variants\": [{\"name\": \"x\", \"history\": [1]}]}}], \"activeProfile\": 1, \"items\": {}, \"embeds\": []}"
+}

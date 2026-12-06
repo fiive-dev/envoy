@@ -25,7 +25,12 @@ export function snapshot(doc: Document, url: string): PageSnapshot {
     parts.push(t);
     size += t.length;
   }
-  return { url, title: doc.title, fields, hrefs, text: parts.join(' ') };
+  const planners: string[] = [];
+  doc.querySelectorAll<HTMLElement>('[data-poe-profile], [data-poe2-profile]').forEach((el) => {
+    if (el.dataset.poe2Profile) planners.push(`poe2/${el.dataset.poe2Profile}`);
+    if (el.dataset.poeProfile) planners.push(`poe/${el.dataset.poeProfile}`);
+  });
+  return { url, title: doc.title, fields, hrefs, text: parts.join(' '), planners };
 }
 
 export interface WatchOptions {
@@ -61,7 +66,7 @@ export function watchPage({ doc, win, report, delay = 400, maxWait = 2000 }: Wat
   };
 
   const observer = new MutationObserver(soon);
-  observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] });
+  observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value', 'data-poe-profile', 'data-poe2-profile'] });
   // Typing in a field doesn't change the DOM. (A script setting a field's
   // value fires nothing; the next change or maxWait picks it up.)
   doc.addEventListener('input', soon, true);

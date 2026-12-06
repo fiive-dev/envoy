@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { CODE_TTL, codeBehind, pruneCodes, type FetcherDeps } from './code-fetcher';
 import { codeFromPobbinPage, sourceFor } from './core/sources';
+import { readCode } from './core/build';
 
 const CODE = readFileSync(join(__dirname, '../fixtures/pob/poe1-three-loadouts.code'), 'utf8').trim();
 
@@ -127,6 +128,33 @@ describe('codeBehind', () => {
     d.advance(60_000);
     expect(await codeBehind('https://pob.codes/b/flaky', d)).toMatchObject({ ok: true, code: CODE });
     expect(calls).toHaveLength(2);
+  });
+});
+
+describe('maxroll planners', () => {
+  const reply = readFileSync(join(__dirname, '../fixtures/maxroll/poe2-planner.json'), 'utf8');
+
+  it('[#29 E1] reads a planner build behind its page link as a PoB code with its loadouts', async () => {
+    const { d, calls } = deps({ 'https://planners.maxroll.gg/profiles/load/poe2/gemling01': () => new Response(reply) });
+    const got = await codeBehind('https://maxroll.gg/poe2/planner/gemling01', d);
+    expect(calls[0]!.url).toBe('https://planners.maxroll.gg/profiles/load/poe2/gemling01');
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.codeSource).toBe('https://maxroll.gg/poe2/planner/gemling01');
+    const read = await readCode(got.code);
+    expect(read.ok && read.build.loadouts.map((l) => l.title)).toEqual([
+      'Campaign · Campaign (1-52)', 'Mapping · Brass Dome', 'Mapping · Loreweave Setup', 'Mapping · Alternate',
+    ]);
+  });
+
+  it('[#29 E4] gives the reason when a planner fails to load', async () => {
+    const { d } = deps({
+      'https://planners.maxroll.gg/profiles/load/poe2/gone': () => new Response('', { status: 404 }),
+      'https://planners.maxroll.gg/profiles/load/poe2/html': () => new Response('<html>'),
+      'https://planners.maxroll.gg/profiles/load/poe2/empty': () => new Response('{"data":"{\\"profiles\\":[]}"}'),
+    });
+    expect(await codeBehind('https://maxroll.gg/poe2/planner/gone', d)).toEqual({ ok: false, reason: 'planners.maxroll.gg answered 404' });
+    expect(await codeBehind('https://maxroll.gg/poe2/planner/html', d)).toEqual({ ok: false, reason: 'maxroll sent something that is not a planner' });
+    expect(await codeBehind('https://maxroll.gg/poe2/planner/empty', d)).toEqual({ ok: false, reason: 'maxroll planner: no passive trees in this maxroll planner' });
   });
 });
 

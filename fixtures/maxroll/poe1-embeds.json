@@ -1,0 +1,6 @@
+{
+ "id": "duel0001",
+ "name": "Sunder Duelist Leveling (made up)",
+ "class": "StrDex",
+ "data": "{\"embeds\": [{\"type\": \"skills\", \"id\": 1, \"name\": \"Skills\"}, {\"type\": \"passives\", \"id\": 2, \"name\": \"Leveling\", \"charClass\": \"StrDex\", \"variants\": [{\"name\": \"Act 1-5\", \"version\": 3290, \"history\": [{\"add\": [47389]}, {\"add\": [39725]}], \"masteries\": {}}, {\"name\": \"Act 6-10\", \"version\": 3290, \"history\": [{\"add\": [47389, 39725, 5237, 6363]}, {\"add\": [30030], \"remove\": [6363]}], \"masteries\": {\"2841\": 5}}]}, {\"type\": \"ascendancy\", \"id\": 3, \"name\": \"Ascendancy 1\", \"version\": 3290, \"ascendancy\": \"Slayer\", \"steps\": [[20954, 38180], [20954, 38180, 42293, 62817]]}], \"activeEmbed\": 2, \"profiles\": []}"
+}

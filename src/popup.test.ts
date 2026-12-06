@@ -190,6 +190,42 @@ describe('popup controller', () => {
   });
 });
 
+describe('popup and planners', () => {
+  const CODE1 = fixture('poe1-three-loadouts.code').trim();
+  const finds = { url: 'https://maxroll.gg/poe2/build-guides/x', title: 'Guide', builds: [{ code: CODE1 }, { link: 'https://maxroll.gg/poe2/planner/gemling01' }] };
+
+  async function open(planners: 'on' | 'off') {
+    const { sync } = fakeSync();
+    await saveSettings(sync, (s) => ({ ...s, planners }));
+    const asked: string[] = [];
+    const popup = createPopup({
+      finds: async () => finds,
+      codeBehind: async (link) => { asked.push(link); return { ok: false, reason: 'planners.maxroll.gg answered 404' }; },
+      upload: async () => null,
+      uploadedLink: async () => null,
+      settings: () => loadSettings(sync),
+      saveSettings: async (c) => { await saveSettings(sync, c); },
+      openTab: async () => {},
+      close: () => {},
+    }, () => {});
+    await popup.start();
+    return { popup, asked };
+  }
+
+  it('[#29 E4] shows why a planner failed while the page\'s other builds still work', async () => {
+    const { popup } = await open('on');
+    expect(popup.state.builds.map((b) => b.state)).toEqual(['ready', 'failed']);
+    expect(popup.state.builds[1]).toMatchObject({ reason: 'planners.maxroll.gg answered 404' });
+    expect(popup.state.choice).not.toBeNull();
+  });
+
+  it('[#29 E5] with planners Off, leaves planner builds out and still lists PoB codes', async () => {
+    const { popup, asked } = await open('off');
+    expect(asked).toEqual([]);
+    expect(popup.state.builds.map((b) => b.state)).toEqual(['ready']);
+  });
+});
+
 describe('popup uploads', () => {
   const CODE1 = fixture('poe1-three-loadouts.code').trim();
   const page = { url: 'https://www.poe-vault.com/poe1/arc', title: 'Guide' };

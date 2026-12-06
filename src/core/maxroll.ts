@@ -1,0 +1,223 @@
+// Turns a maxroll planner build into Path of Building XML: trees only, one
+// tree spec per passive variant, grouped into stages (fiive-dev/envoy#16, #29).
+// Formats: research/maxroll-planner-format.md, research/pob-build-format.md.
+// pobb.in needs Build@mainSocketGroup with a child, a Skills section, and an
+// official pathofexile.com <URL> on every spec to draw its preview (#16).
+
+import { escapeXml as esc } from './xml';
+
+export type PlannerGame = 'poe' | 'poe2';
+
+export interface Planner {
+  game: PlannerGame;
+  id: string;
+  name: string;
+  /** The wrapper's `data`, parsed. */
+  data: PlannerData;
+}
+
+interface Variant { name?: string; version?: number; history?: unknown[]; attributes?: Record<string, number> }
+interface Profile {
+  name?: string; class?: string; ascendancy?: string; version?: number; level?: number; hidden?: boolean;
+  passives?: { active?: number; variants?: Variant[] };
+}
+interface Embed { type?: string; name?: string; charClass?: string; ascendancy?: string; variants?: Variant[]; steps?: number[][] }
+export interface PlannerData { profiles?: Profile[]; embeds?: Embed[]; activeProfile?: number }
+
+export class PlannerError extends Error {}
+
+/** Reads the planner endpoint's reply. The wrapper's `data` is a JSON string. */
+export function parsePlanner(game: PlannerGame, id: string, reply: unknown): Planner {
+  if (typeof reply !== 'object' || reply === null) throw new PlannerError('not a planner');
+  const r = reply as { name?: unknown; data?: unknown };
+  let data: unknown = r.data;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch { throw new PlannerError('planner data is not JSON'); }
+  }
+  if (typeof data !== 'object' || data === null) throw new PlannerError('planner has no data');
+  return { game, id, name: typeof r.name === 'string' ? r.name : 'maxroll planner', data: data as PlannerData };
+}
+
+// PoE2 class ids in PoB2 (tree 0_5); the class is the ascendancy id without its number.
+const POE2_CLASS: Record<string, number> = { Witch: 1, Ranger: 2, Warrior: 6, Sorceress: 7, Huntress: 8, Mercenary: 9, Monk: 10, Druid: 11 };
+const POE2_ASC_NAME: Record<string, string> = {
+  Witch1: 'Infernalist', Witch2: 'Blood Mage', Witch3: 'Lich', Witch3b: 'Abyssal Lich', Ranger1: 'Deadeye', Ranger3: 'Pathfinder',
+  Warrior1: 'Titan', Warrior2: 'Warbringer', Warrior3: 'Smith of Kitava', Sorceress1: 'Stormweaver', Sorceress2: 'Chronomancer',
+  Sorceress3: 'Disciple of Varashta', Huntress1: 'Amazon', Huntress2: 'Spirit Walker', Huntress3: 'Ritualist',
+  Mercenary1: 'Tactician', Mercenary2: 'Witchhunter', Mercenary3: 'Gemling Legionnaire', Monk1: 'Martial Artist', Monk2: 'Invoker',
+  Monk3: 'Acolyte of Chayula', Druid1: 'Oracle', Druid2: 'Shaman',
+};
+// PoB2's numeric ascendClassId (position in its class) per tree version; PoB keys on the internal id.
+const POE2_ASC_POS: Record<string, Record<string, number>> = {
+  '0_5': { Witch1: 1, Witch2: 2, Witch3: 3, Witch3b: 4, Ranger1: 1, Ranger3: 2, Warrior1: 1, Warrior2: 2, Warrior3: 3,
+    Sorceress1: 1, Sorceress2: 2, Sorceress3: 3, Huntress1: 1, Huntress2: 2, Huntress3: 3, Mercenary1: 1, Mercenary2: 2,
+    Mercenary3: 3, Monk1: 1, Monk2: 2, Monk3: 3, Druid1: 1, Druid2: 2 },
+  '0_4': { Huntress1: 1, Huntress3: 2, Monk2: 1, Monk3: 2 },
+};
+/** Tree versions envoy knows. A newer planner gets the latest, with a note. */
+export const POE2_TREES = ['0_1', '0_2', '0_3', '0_4', '0_5'];
+export const POE1_LATEST_TREE = 30;
+
+// PoE1: maxroll names the class by its attributes.
+const POE1_CLASS: Record<string, number> = { StrDexInt: 0, Str: 1, Dex: 2, Int: 3, StrDex: 4, StrInt: 5, DexInt: 6 };
+const POE1_CLASS_NAME = ['Scion', 'Marauder', 'Ranger', 'Witch', 'Duelist', 'Templar', 'Shadow'];
+const POE1_ASC = [
+  ['Ascendant', 'Reliquarian', 'Luminary'], ['Juggernaut', 'Berserker', 'Chieftain'], ['Warden', 'Deadeye', 'Pathfinder'],
+  ['Occultist', 'Elementalist', 'Necromancer'], ['Slayer', 'Gladiator', 'Champion'], ['Inquisitor', 'Hierophant', 'Guardian'],
+  ['Assassin', 'Trickster', 'Saboteur'],
+];
+
+const isNode = (n: unknown): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) < 1_000_000;
+
+/** Replays a variant's history into its allocated nodes and PoE2 weapon-set nodes. */
+export function replay(history: unknown[] = []) {
+  const nodes = new Set<number>();
+  const sets: Record<number, Set<number>> = { 1: new Set(), 2: new Set() };
+  for (const h of history) {
+    if (isNode(h)) nodes.add(h);
+    else if (h && typeof h === 'object') {
+      const e = h as { add?: unknown[]; remove?: unknown[]; id?: unknown; set?: unknown };
+      for (const n of e.add ?? []) if (isNode(n)) nodes.add(n);
+      for (const n of e.remove ?? []) if (isNode(n)) { nodes.delete(n); sets[1]!.delete(n); sets[2]!.delete(n); }
+      // {id, set}: a node taken for weapon set 1 or 2 (unverified reading).
+      if (isNode(e.id)) { nodes.add(e.id); if (e.set === 1 || e.set === 2) sets[e.set]!.add(e.id); }
+    }
+  }
+  return { nodes: [...nodes], sets: { 1: [...sets[1]!].filter((n) => nodes.has(n)), 2: [...sets[2]!].filter((n) => nodes.has(n)) } };
+}
+
+const b64url = (bytes: number[]) => {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_');
+};
+
+/** The official tree link PoB writes in every spec (PassiveSpec EncodeURL); pobb.in draws its preview from it. */
+export function officialTreeUrl(classId: number, ascId: number, nodes: number[]): string {
+  const ids = [...new Set(nodes)].filter((n) => n < 65536).sort((a, b) => a - b).slice(0, 255);
+  const bytes = [0, 0, 0, 6, classId, ascId, ids.length];
+  for (const n of ids) bytes.push(n >> 8, n & 255);
+  bytes.push(0, 0); // no cluster nodes, no masteries
+  return 'https://www.pathofexile.com/passive-skill-tree/' + b64url(bytes);
+}
+
+export interface TreesResult {
+  xml: string;
+  /** How many trees became loadouts. */
+  trees: number;
+  /** Things the reader should know, also written in the build's Notes. */
+  notes: string[];
+}
+
+function poe2Spec(title: string, profile: Profile, variant: Variant, notes: string[]) {
+  const asc = profile.ascendancy ?? '';
+  const cls = asc.replace(/\d+\w?$/, '');
+  const classId = POE2_CLASS[cls];
+  if (!classId) throw new PlannerError(`unknown PoE2 class "${asc}"`);
+  const major = Math.floor((profile.version ?? 500) / 100);
+  if (major > POE2_TREES.length) {
+    const note = `This planner is for patch 0.${major}; envoy knows trees up to ${POE2_TREES.at(-1)!.replace('_', '.')}, so trees use that version.`;
+    if (!notes.includes(note)) notes.push(note);
+  }
+  const tv = POE2_TREES[Math.min(Math.max(major, 1), POE2_TREES.length) - 1]!;
+  const { nodes, sets } = replay(variant.history);
+  const attr: Record<number, string[]> = { 0: [], 1: [], 2: [] };
+  for (const [n, a] of Object.entries(variant.attributes ?? {})) if (nodes.includes(Number(n)) && attr[a]) attr[a].push(n);
+  const ascId = POE2_ASC_POS[tv]?.[asc] ?? POE2_ASC_POS['0_5']![asc] ?? 0;
+  return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" classInternalId="${classId}" ascendancyInternalId="${esc(asc)}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects="">
+      <URL>${officialTreeUrl(classId, ascId, nodes)}</URL>
+      ${sets[1].length ? `<WeaponSet1 nodes="${sets[1].join(',')}"/>` : ''}${sets[2].length ? `<WeaponSet2 nodes="${sets[2].join(',')}"/>` : ''}
+      <Sockets/><Overrides><AttributeOverride strNodes="${attr[0]!.join(',')}" dexNodes="${attr[1]!.join(',')}" intNodes="${attr[2]!.join(',')}"/></Overrides>
+    </Spec>`;
+}
+
+function poe1TreeVersion(version: number) {
+  const minor = version >= 1000 ? Math.floor(version / 10) % 100 : version % 100;
+  return `3_${Math.min(minor, POE1_LATEST_TREE)}`;
+}
+
+function poe1Spec(title: string, cls: string | undefined, ascName: string | undefined, version: number, nodes: number[]) {
+  const classId = POE1_CLASS[cls ?? ''];
+  if (classId === undefined) throw new PlannerError(`unknown PoE1 class "${cls ?? ''}"`);
+  const ascId = POE1_ASC[classId]!.indexOf(ascName ?? '') + 1; // 0 = none
+  return `<Spec title="${esc(title)}" treeVersion="${poe1TreeVersion(version)}" classId="${classId}" ascendClassId="${ascId}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects=""><URL>${officialTreeUrl(classId, ascId, nodes)}</URL><Sockets/></Spec>`;
+}
+
+const plannerPage = (p: Planner) => `https://maxroll.gg/${p.game}/planner/${p.id}`;
+
+/** One tree spec per passive variant, titled "Stage · Variant {n}" so gear and skills can pair by {n}. */
+export function plannerTrees(p: Planner): TreesResult {
+  const d = p.data;
+  const specs: string[] = [];
+  const notes: string[] = [];
+  let active = 1;
+  let className = '';
+  let ascName = '';
+  let level = 1;
+  const tag = () => ` {${specs.length + 1}}`;
+  const profiles = (d.profiles ?? []).filter((x) => !x.hidden);
+
+  if (p.game === 'poe2') {
+    profiles.forEach((prof) => {
+      const vars = prof.passives?.variants ?? [];
+      const isActive = d.profiles?.indexOf(prof) === d.activeProfile;
+      if (isActive) active = specs.length + 1 + Math.min(prof.passives?.active ?? 0, Math.max(vars.length - 1, 0));
+      for (const v of vars) {
+        const stage = prof.name ?? 'Profile';
+        const name = vars.length > 1 || v.name !== stage ? `${stage} · ${v.name ?? 'Tree'}` : stage;
+        specs.push(poe2Spec(name + tag(), prof, v, notes));
+      }
+      if (!className || isActive) {
+        ascName = POE2_ASC_NAME[prof.ascendancy ?? ''] ?? '';
+        className = (prof.ascendancy ?? '').replace(/\d+\w?$/, '');
+        level = prof.level ?? 1;
+      }
+    });
+  } else {
+    let masteries = false;
+    // Guide embeds: passive embeds hold variants; an ascendancy embed holds steps of ascendancy nodes.
+    const ascEmbed = (d.embeds ?? []).find((e) => e.type === 'ascendancy');
+    const ascNodes = ascEmbed?.steps?.length ? ascEmbed.steps[ascEmbed.steps.length - 1]!.filter(isNode) : [];
+    for (const e of (d.embeds ?? []).filter((x) => x.type === 'passives')) {
+      for (const v of e.variants ?? []) {
+        masteries ||= Object.keys((v as { masteries?: object }).masteries ?? {}).length > 0;
+        const { nodes } = replay(v.history);
+        const title = e.name && v.name ? `${e.name} · ${v.name}` : v.name ?? e.name ?? 'Tree';
+        specs.push(poe1Spec(title + tag(), e.charClass, ascEmbed?.ascendancy, v.version ?? 3290, [...nodes, ...ascNodes]));
+      }
+      if (!className) { className = POE1_CLASS_NAME[POE1_CLASS[e.charClass ?? ''] ?? -1] ?? ''; ascName = ascEmbed?.ascendancy ?? ''; }
+    }
+    // Full PoE1 planners use profiles, like PoE2.
+    for (const prof of profiles) {
+      for (const v of prof.passives?.variants ?? []) {
+        masteries ||= Object.keys((v as { masteries?: object }).masteries ?? {}).length > 0;
+        const { nodes } = replay(v.history);
+        specs.push(poe1Spec(`${prof.name ?? 'Profile'} · ${v.name ?? 'Tree'}${tag()}`, prof.class, prof.ascendancy, v.version ?? prof.version ?? 3290, nodes));
+      }
+      if (!className) {
+        className = POE1_CLASS_NAME[POE1_CLASS[prof.class ?? ''] ?? -1] ?? '';
+        ascName = prof.ascendancy ?? '';
+        level = prof.level ?? 1;
+      }
+    }
+    if (masteries) notes.push('Masteries are left out: maxroll stores them in a form that needs tree data.');
+  }
+  if (!specs.length) throw new PlannerError('no passive trees in this maxroll planner');
+
+  const root = p.game === 'poe2' ? 'PathOfBuilding2' : 'PathOfBuilding';
+  const notesText = [`Trees from the maxroll planner "${p.name}": ${plannerPage(p)}`, ...notes].join('\n\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<${root}>
+  <Build targetVersion="${p.game === 'poe2' ? '0_1' : '3_0'}" level="${level}" viewMode="TREE" className="${esc(className)}" ascendClassName="${esc(ascName)}" mainSocketGroup="1" characterLevelAutoMode="false">
+    <TimelessData/>
+  </Build>
+  <Tree activeSpec="${Math.min(active, specs.length)}">
+    ${specs.join('\n    ')}
+  </Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+  <Notes>${esc(notesText)}</Notes>
+</${root}>`;
+  return { xml, trees: specs.length, notes };
+}
