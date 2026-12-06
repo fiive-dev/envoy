@@ -1,5 +1,5 @@
 import { defineConfig } from 'wxt';
-import { manifestFor } from './src/manifest';
+import { DEV_HOSTS, manifestFor } from './src/manifest';
 
 export default defineConfig({
   // WXT builds MV2 for Firefox by default; envoy is MV3 in both browsers.
@@ -11,4 +11,11 @@ export default defineConfig({
       browser === 'firefox' ? 'firefox' : 'chrome',
       mode === 'production' ? 'production' : 'development',
     ),
+  hooks: {
+    // Dev builds also read the local test page.
+    'build:manifestGenerated': (wxt, manifest) => {
+      if (wxt.config.mode === 'production') return;
+      for (const script of manifest.content_scripts ?? []) script.matches?.push(...DEV_HOSTS);
+    },
+  },
 });
