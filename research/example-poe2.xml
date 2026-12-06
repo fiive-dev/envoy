@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build targetVersion="0_1" level="20" viewMode="TREE" mainSocketGroup="1"
+         className="Mercenary" ascendClassName="Witchhunter" characterLevelAutoMode="false"/>
+  <Tree activeSpec="1">
+    <Spec title="Act 1 {1}" treeVersion="0_5"
+          classId="9" ascendClassId="2" classInternalId="9" ascendancyInternalId="Mercenary2"
+          secondaryAscendClassId="0"
+          nodes="7120,25172,59915,7741,97,2455,42500,48588,13081" masteryEffects="">
+      <WeaponSet2 nodes="2455,48588,13081"/>
+      <Sockets/>
+      <Overrides>
+        <AttributeOverride strNodes="" dexNodes="7741,42500" intNodes=""/>
+      </Overrides>
+    </Spec>
+    <Spec title="Act 2 {2}" treeVersion="0_5"
+          classId="9" ascendClassId="2" classInternalId="9" ascendancyInternalId="Mercenary2"
+          secondaryAscendClassId="0"
+          nodes="7120,25172,20830,59915,7741,97,14254,52442,2455,42500,48588,13081" masteryEffects="">
+      <Sockets/>
+      <Overrides>
+        <AttributeOverride strNodes="7741" dexNodes="42500" intNodes=""/>
+      </Overrides>
+    </Spec>
+  </Tree>
+  <Items activeItemSet="1" useSecondWeaponSet="false">
+    <Item id="1">Rarity: NORMAL
+Makeshift Crossbow</Item>
+    <Item id="2">Rarity: MAGIC
+Leather Vest
+Implicits: 0
++20 to maximum Life</Item>
+    <ItemSet id="1" title="Campaign {1,2}" useSecondWeaponSet="false">
+      <Slot name="Weapon 1" itemId="1"/>
+      <Slot name="Body Armour" itemId="2"/>
+    </ItemSet>
+  </Items>
+  <Skills activeSkillSet="1" defaultGemLevel="normalMaximum" defaultGemQuality="0">
+    <SkillSet id="1" title="Campaign {1,2}">
+      <Skill enabled="true" includeInFullDPS="true" set1="true" set2="true" mainActiveSkill="1">
+        <Gem nameSpec="Explosive Grenade" gemId="Metadata/Items/Gem/SkillGemExplosiveGrenade"
+             variantId="ExplosiveGrenade" skillId="ExplosiveGrenadePlayer"
+             level="5" quality="0" enabled="true" count="1"/>
+        <Gem nameSpec="Rapid Attacks I" gemId="Metadata/Items/Gems/SupportGemMartialTempo"
+             variantId="RapidAttacksSupport" skillId="SupportRapidAttacksPlayer"
+             level="1" quality="0" enabled="true" count="1"/>
+      </Skill>
+    </SkillSet>
+  </Skills>
+  <Config activeConfigSet="1">
+    <ConfigSet id="1" title="Campaign {1,2}">
+      <Input name="enemyIsBoss" string="None"/>
+    </ConfigSet>
+  </Config>
+</PathOfBuilding2>
