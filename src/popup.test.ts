@@ -5,7 +5,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readCode, readBuildXml, type BuildContent } from './core/build';
 import { actionFor, settle, type PopupBuild } from './popup-model';
 import { render, type ViewState } from './popup-view';
-import { createPopup, CREDIT, LAST_VIEWER, type PopupDeps } from './popup-controller';
+import { createPopup, type PopupDeps } from './popup-controller';
+import { loadSettings, saveSettings, type SettingsStorage } from './settings';
 import type { Fetched } from './code-fetcher';
 import { cachedUpload, uploadToPobbin } from './uploader';
 
@@ -73,8 +74,8 @@ describe('popup', () => {
   });
 
   it('[#25 E6] preselects the viewer picked last time, when it fits', () => {
-    expect(settle([ready(poe1)], {}, 'poeplanner')!.viewer).toBe('poeplanner');
-    expect(settle([ready(poe2)], {}, 'poeplanner')!.viewer).toBe('pobbin');
+    expect(settle([ready(poe1)], {}, () => 'poeplanner')!.viewer).toBe('poeplanner');
+    expect(settle([ready(poe2)], {}, () => 'poeplanner')!.viewer).toBe('pobbin');
   });
 
   it('[#25 E7] lists builds that couldn\'t be read, with the reason, beside the ones that work', () => {
@@ -104,30 +105,30 @@ describe('popup controller', () => {
   const CODE2 = fixture('poe2-two-loadouts.code').trim();
 
   function fakeDeps(over: Partial<PopupDeps> = {}) {
-    const local = new Map<string, unknown>();
+    const { sync, local } = fakeSync();
     const opened: string[] = [];
     const deps: PopupDeps = {
       finds: async () => ({ url: 'https://example.com/g', title: 'Guide', builds: [{ code: CODE1 }] }),
       codeBehind: async () => null,
       upload: async () => null,
       uploadedLink: async () => null,
-      getLocal: async (k) => local.get(k),
-      setLocal: async (k, v) => { local.set(k, v); },
+      settings: () => loadSettings(sync),
+      saveSettings: async (change) => { await saveSettings(sync, change); },
       openTab: async (url) => { opened.push(url); },
       close: () => {},
       ...over,
     };
-    return { deps, local, opened };
+    return { deps, local: sync, opened };
   }
 
   it('[#25 E6] remembers the viewer used, and preselects it next time', async () => {
-    const { deps, local, opened } = fakeDeps();
+    const { deps, local: sync, opened } = fakeDeps();
     const first = createPopup(deps, () => {});
     await first.start();
     expect(first.state.choice!.viewer).toBe('pobbin');
     first.choose({ viewer: 'poeplanner' });
     await first.go();
-    expect(local.get(LAST_VIEWER)).toBe('poeplanner');
+    expect((await loadSettings(sync)).viewers['PoE1.passive']).toBe('poeplanner');
     expect(opened).toEqual(['https://poeplanner.com/AAAABgMCAAAEZYxL1LdTuxhW']);
 
     const second = createPopup(deps, () => {});
@@ -194,7 +195,7 @@ describe('popup uploads', () => {
   const page = { url: 'https://www.poe-vault.com/poe1/arc', title: 'Guide' };
 
   function setup(over: Partial<PopupDeps> = {}) {
-    const local = new Map<string, unknown>();
+    const { sync, local } = fakeSync();
     const opened: string[] = [];
     const uploads: unknown[] = [];
     const deps: PopupDeps = {
@@ -202,13 +203,13 @@ describe('popup uploads', () => {
       codeBehind: async () => null,
       upload: async (req) => { uploads.push(req); return { ok: true, link: 'https://pobb.in/New123456' }; },
       uploadedLink: async () => null,
-      getLocal: async (k) => local.get(k),
-      setLocal: async (k, v) => { local.set(k, v); },
+      settings: () => loadSettings(sync),
+      saveSettings: async (change) => { await saveSettings(sync, change); },
       openTab: async (url) => { opened.push(url); },
       close: () => {},
       ...over,
     };
-    return { deps, opened, uploads, local };
+    return { deps, opened, uploads, local: sync };
   }
 
   it('[#26 E1] uploads a build read off the page and opens the returned link', async () => {
@@ -228,7 +229,7 @@ describe('popup uploads', () => {
     await popup.setCredit(false);
     await popup.go();
     expect(uploads).toEqual([{ code: CODE1, creditPage: undefined }]);
-    expect(local.get(CREDIT)).toBe(false);
+    expect((await loadSettings(local)).credit).toBe(false);
   });
 
   it('[#26 E4] opens a build that came from pobb.in without uploading', async () => {
@@ -284,3 +285,12 @@ describe('popup uploads', () => {
     expect(copy.mock.calls.map((c) => (c as unknown[])[0])).toEqual([popup.state.failure!.details, CODE1]);
   });
 });
+
+function fakeSync() {
+  const map = new Map<string, unknown>();
+  const sync: SettingsStorage = {
+    get: async (k) => (map.has(k) ? { [k]: map.get(k) } : {}),
+    set: async (items) => { for (const [k, v] of Object.entries(items)) map.set(k, structuredClone(v)); },
+  };
+  return { sync, local: sync };
+}

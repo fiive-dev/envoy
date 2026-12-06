@@ -1,6 +1,6 @@
 // What the popup shows, worked out without the DOM so it can be tested.
 
-import type { BuildContent } from './core/build';
+import type { BuildContent, Loadout } from './core/build';
 import { existingLink, viewerById, viewersFor, type Viewer } from './viewers';
 
 /** One found build as the popup knows it so far. */
@@ -30,8 +30,11 @@ export interface Action {
 export const ready = (builds: PopupBuild[]) =>
   builds.flatMap((b, i) => (b.state === 'ready' && b.build.loadouts.length ? [{ b, i }] : []));
 
-/** Picks a valid choice: keeps what it can, else the active loadout and the last viewer used. */
-export function settle(builds: PopupBuild[], choice: Partial<Choice>, lastViewer: string | undefined): Choice | null {
+/** The reader's preferred viewer for a loadout's game and tree kind. */
+export type Preferred = (loadout: Loadout) => string | undefined;
+
+/** Picks a valid choice: keeps what it can, else the active loadout and the preferred viewer. */
+export function settle(builds: PopupBuild[], choice: Partial<Choice>, preferred?: Preferred): Choice | null {
   const usable = ready(builds);
   if (!usable.length) return null;
   const build = usable.some((u) => u.i === choice.build) ? choice.build! : usable[0]!.i;
@@ -42,7 +45,7 @@ export function settle(builds: PopupBuild[], choice: Partial<Choice>, lastViewer
       ? choice.loadout
       : Math.max(0, loadouts.findIndex((l) => l.active));
   const offered = viewersFor(b.build, loadouts[loadout]!).map((v) => v.id);
-  const viewer = [choice.viewer, lastViewer].find((v) => v && offered.includes(v as never)) ?? offered[0] ?? '';
+  const viewer = [choice.viewer, preferred?.(loadouts[loadout]!)].find((v) => v && offered.includes(v as never)) ?? offered[0] ?? '';
   return { build, loadout, viewer };
 }
 

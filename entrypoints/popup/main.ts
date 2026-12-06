@@ -4,6 +4,7 @@ import type { CodeBehindMessage, UploadMessage } from '../../src/messages';
 import { cachedUpload, type Uploaded } from '../../src/uploader';
 import { createPopup } from '../../src/popup-controller';
 import { render } from '../../src/popup-view';
+import { loadSettings, saveSettings } from '../../src/settings';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 
@@ -18,8 +19,8 @@ const popup = createPopup(
     codeBehind: (link) => browser.runtime.sendMessage({ type: 'code-behind', link } satisfies CodeBehindMessage) as Promise<Fetched | null>,
     upload: (req) => browser.runtime.sendMessage({ type: 'upload', ...req } satisfies UploadMessage) as Promise<Uploaded | null>,
     uploadedLink: (req) => cachedUpload(req, browser.storage.local),
-    getLocal: async (key) => (await browser.storage.local.get(key))[key],
-    setLocal: (key, value) => browser.storage.local.set({ [key]: value }),
+    settings: () => loadSettings(browser.storage.sync),
+    saveSettings: async (change) => { await saveSettings(browser.storage.sync, change); },
     openTab: async (url) => { await browser.tabs.create({ url }); },
     close: () => window.close(),
   },

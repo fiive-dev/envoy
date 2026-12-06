@@ -1,7 +1,7 @@
 // The viewers a loadout or build can open in. Link viewers open one loadout
 // from its official tree link; upload viewers take the whole build.
 
-import type { BuildContent, Loadout } from './core/build';
+import type { BuildContent, Game, Loadout, TreeKind } from './core/build';
 
 export type ViewerId = 'pobbin' | 'official' | 'poeplanner' | 'poedb';
 
@@ -12,6 +12,8 @@ export interface Viewer {
   upload: boolean;
   /** Host of the viewer's own links, for reusing a code source on it. */
   host?: string;
+  /** The games and tree kinds it can show at all (for settings). */
+  kinds: { game: Game; kind: TreeKind }[];
   /** Whether it can show this loadout of this build. */
   supports(build: BuildContent, loadout: Loadout): boolean;
   /** Link viewers: where the loadout opens. */
@@ -20,17 +22,21 @@ export interface Viewer {
 
 const treeCode = (l: Loadout) => (l.officialLink ? new URL(l.officialLink).pathname.split('/').pop()! : null);
 const poe1Passive = (_b: BuildContent, l: Loadout) => l.game === 'PoE1' && l.kind === 'passive' && !!l.officialLink;
+const PASSIVE = [{ game: 'PoE1', kind: 'passive' }, { game: 'PoE2', kind: 'passive' }] as const;
+const POE1_PASSIVE = [{ game: 'PoE1', kind: 'passive' }] as const;
 
 export const VIEWERS: Viewer[] = [
-  { id: 'pobbin', name: 'pobb.in', upload: true, host: 'pobb.in', supports: (_b, l) => l.kind === 'passive' },
-  { id: 'official', name: 'Official tree', upload: false, supports: poe1Passive, linkFor: (l) => l.officialLink },
+  { id: 'pobbin', name: 'pobb.in', upload: true, host: 'pobb.in', kinds: [...PASSIVE], supports: (_b, l) => l.kind === 'passive' },
+  { id: 'official', name: 'Official tree', upload: false, kinds: [...POE1_PASSIVE], supports: poe1Passive, linkFor: (l) => l.officialLink },
   {
     id: 'poeplanner', name: 'poeplanner', upload: false, supports: poe1Passive,
+    // Atlas trees too (fiive's atlas default), once envoy finds them.
+    kinds: [...POE1_PASSIVE, { game: 'PoE1', kind: 'atlas' }, { game: 'PoE2', kind: 'atlas' }],
     // Opens an official tree code directly (checked 2026-12-06).
     linkFor: (l) => (treeCode(l) ? `https://poeplanner.com/${treeCode(l)}` : null),
   },
   {
-    id: 'poedb', name: 'poedb (tree)', upload: false, supports: poe1Passive,
+    id: 'poedb', name: 'poedb (tree)', upload: false, supports: poe1Passive, kinds: [...POE1_PASSIVE],
     linkFor: (l) => (treeCode(l) ? `https://poedb.tw/us/passive-skill-tree/${treeCode(l)}` : null),
   },
 ];
