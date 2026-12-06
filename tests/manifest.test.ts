@@ -68,4 +68,11 @@ describe('manifests', () => {
       expect(manifest.host_permissions).toEqual(CODE_HOSTS.map((h) => `https://${h}/*`));
     }
   });
+
+  it('[#28 E2] carries package.json\'s version and the permanent add-on ID, so a new version installs over the old one', () => {
+    const { version } = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'));
+    expect(firefox.version).toBe(version);
+    expect(chrome.version).toBe(version);
+    expect(firefox.browser_specific_settings.gecko.id).toBe('envoy@fiive.dev');
+  });
 });
