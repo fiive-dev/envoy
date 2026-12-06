@@ -1,5 +1,5 @@
 // PROTOTYPE: the popup (layout B, chosen by fiive 2026-12-05): pick a viewer and a stage, one big button.
-import { loadProfile, toPobXml, encodePob } from './maxroll.js';
+import { loadProfile, toPobXml, toPobBuild, encodePob } from './maxroll.js';
 import { decodePob, fetchCode, VIEWERS, stageLink, viewerForLink, upload, openTab, scanActiveTab } from './lib.js';
 
 const params = new URLSearchParams(location.search);
@@ -17,6 +17,9 @@ const state = {
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content; };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+let poe2Data;
+const gameData = async () => (poe2Data ||= await fetch('data/poe2.json').then((r) => r.json()));
 
 async function load() {
   state.scan = await scanActiveTab(params.get('tab') ? +params.get('tab') : undefined);
@@ -37,8 +40,14 @@ async function load() {
     const [game, id] = ref.split('/');
     try {
       const p = await loadProfile(game, id);
-      const b = add(await encodePob(toPobXml(p)), `https://maxroll.gg/${game}/planner/${id}`, null);
-      b.plannerName = p.name;
+      // PoE2: trees, gear and skills (#18); PoE1, or if that fails: trees only (#16).
+      let xml, unmatched = null, kind = 'trees only';
+      if (game === 'poe2') {
+        try { ({ xml, unmatched } = toPobBuild(p, await gameData('poe2'))); kind = 'trees, gear, skills'; }
+        catch (e) { state.errors.push(`maxroll planner ${id}: gear and skills failed (${e.message}); trees only`); }
+      }
+      const b = add(await encodePob(xml || toPobXml(p)), `https://maxroll.gg/${game}/planner/${id}`, null);
+      Object.assign(b, { plannerName: p.name, kind, unmatched });
     } catch (e) { state.errors.push(`maxroll planner ${id}: ${e.message}`); }
   }));
   state.builds = [...byCode.values()];
@@ -96,7 +105,7 @@ function failurePanel(f) {
   </div>`;
 }
 
-const buildLabel = (b) => { const d = b.decoded; return `${b.plannerName ? b.plannerName + ' (trees only) · ' : ''}${d.ascendancy || d.className}${d.level ? ' lvl ' + d.level : ''} · ${d.game}`; };
+const buildLabel = (b) => { const d = b.decoded; return `${b.plannerName ? `${b.plannerName} (${b.kind}) · ` : ''}${d.ascendancy || d.className}${d.level ? ' lvl ' + d.level : ''} · ${d.game}`; };
 const fromLabel = (b) => b.from === 'on this page' ? 'on this page' : new URL(b.from).host;
 
 function viewerOptions(b, s) {
@@ -124,6 +133,7 @@ function body() {
     <div class="field"><label for="pick-viewer">Viewer</label><select id="pick-viewer">${viewerOptions(b, s)}</select></div>
     <div class="field"><label for="pick-stage">Stage</label><select id="pick-stage" ${x.upload ? 'disabled' : ''}>${b.decoded.stages.map((y, i) => `<option value="${i}" ${i === state.selected.stage ? 'selected' : ''}>${esc(y.title)}${y.active ? ' (active in PoB)' : ''}</option>`).join('')}</select>
       ${x.upload ? `<div class="muted">${esc(x.name)} gets the whole build, with every stage.</div>` : ''}</div>
+    ${b.unmatched?.length ? `<details class="unmatched"><summary>${b.unmatched.length} thing${b.unmatched.length > 1 ? 's' : ''} not matched, listed in the build's Notes</summary><ul>${b.unmatched.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></details>` : b.unmatched ? `<div class="muted">Everything in the planner was translated.</div>` : ''}
     <button class="primary" id="go" ${ok ? '' : 'disabled'}>${esc(label)}</button>
     ${x.upload && !b.links[state.viewer] ? `<div class="muted">Uploading makes a public page anyone with the link can see.</div>` : ''}`;
 }
@@ -142,7 +152,7 @@ function render() {
   document.getElementById('state-json').textContent = JSON.stringify({
     viewer: state.viewer, selected: state.selected, errors: state.errors,
     page: state.scan && { url: state.scan.pageUrl, codes: state.scan.codes.length, links: state.scan.links },
-    builds: state.builds.map((b) => ({ from: b.from, links: b.links, codeLength: b.code.length, ...b.decoded, stages: b.decoded.stages.map((s) => `${s.title} ${s.treeVersion} ${s.nodes}n ${s.official ? 'official✓' : 'no official'}`) })),
+    builds: state.builds.map((b) => ({ from: b.from, kind: b.kind, unmatched: b.unmatched, links: b.links, codeLength: b.code.length, ...b.decoded, stages: b.decoded.stages.map((s) => `${s.title} ${s.treeVersion} ${s.nodes}n ${s.official ? 'official✓' : 'no official'}`) })),
   }, null, 2);
 }
 

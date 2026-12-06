@@ -1,4 +1,6 @@
-// PROTOTYPE: turns a maxroll planner build into a trees-only Path of Building code.
+// PROTOTYPE: turns a maxroll planner build into a Path of Building code: trees only (toPobXml),
+// or for PoE2 trees, gear and skills paired into loadouts (toPobBuild).
+import { itemText, skillGroupsXml, pobSlot, pairWith } from './gear.js';
 // Formats: research/maxroll-planner-format.md and research/pob-build-format.md.
 
 // PoE2 class ids in PoB2 (tree 0_5); the class is the ascendancy id without its number ("Mercenary3" -> Mercenary).
@@ -65,7 +67,7 @@ export function officialTreeUrl(classId, ascId, nodes) {
   return 'https://www.pathofexile.com/passive-skill-tree/' + btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-function poe2Spec(title, profile, variant) {
+function poe2Spec(title, profile, variant, sockets = []) {
   const asc = profile.ascendancy || '';
   const cls = asc.replace(/\d+\w?$/, '');
   const classId = POE2_CLASS[cls];
@@ -79,7 +81,7 @@ function poe2Spec(title, profile, variant) {
   return `<Spec title="${esc(title)}" treeVersion="${tv}" classId="${classId}" ascendClassId="${ascId}" classInternalId="${classId}" ascendancyInternalId="${esc(asc)}" secondaryAscendClassId="0" nodes="${nodes.join(',')}" masteryEffects="">
       <URL>${officialTreeUrl(classId, ascId, nodes)}</URL>
       ${sets[1].length ? `<WeaponSet1 nodes="${sets[1].join(',')}"/>` : ''}${sets[2].length ? `<WeaponSet2 nodes="${sets[2].join(',')}"/>` : ''}
-      <Sockets/><Overrides><AttributeOverride strNodes="${attr[0].join(',')}" dexNodes="${attr[1].join(',')}" intNodes="${attr[2].join(',')}"/></Overrides>
+      <Sockets>${sockets.map(([n, id]) => `<Socket nodeId="${n}" itemId="${id}"/>`).join('')}</Sockets><Overrides><AttributeOverride strNodes="${attr[0].join(',')}" dexNodes="${attr[1].join(',')}" intNodes="${attr[2].join(',')}"/></Overrides>
     </Spec>`;
 }
 
@@ -147,6 +149,86 @@ export function toPobXml(p) {
   <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
   <Notes>Trees from the maxroll planner "${esc(p.name)}": https://maxroll.gg/${p.game}/planner/${esc(p.id)}</Notes>
 </${root}>`;
+}
+
+// PoE2 trees, gear and skills as one PoB build, one loadout per pairing (fiive-dev/envoy#15, #17).
+// Within a profile, the longest of trees, gear sets and skill steps names the loadouts; the others pair by
+// name, then shared words, then position, else the profile's active one. Returns { xml, unmatched }.
+export function toPobBuild(p, data) {
+  if (p.game !== 'poe2') throw new Error('gear and skills are PoE2 only for now');
+  const d = p.data;
+  const specs = [], itemSets = [], skillSets = [], unmatched = [];
+  const itemIds = new Map(); // maxroll item id -> PoB item id
+  const itemXml = [];
+  let active = 1, className = '', ascName = '', level = 1;
+  const missFor = (where) => (what) => { const line = `${where}: ${what}`; if (!unmatched.includes(line)) unmatched.push(line); };
+
+  const pobItem = (mid, where) => {
+    if (itemIds.has(mid)) return itemIds.get(mid);
+    const it = d.items?.[mid];
+    const text = it && itemText(it, data, missFor(where));
+    if (!text) { itemIds.set(mid, null); return null; }
+    const id = itemIds.size + 1;
+    itemIds.set(mid, id);
+    itemXml.push(`<Item id="${id}">\n${esc(text)}\n</Item>`);
+    return id;
+  };
+
+  (d.profiles || []).forEach((prof, pi) => {
+    const trees = prof.passives?.variants || [];
+    const eqs = prof.equipment?.variants || [];
+    const steps = prof.skills?.steps || [];
+    const hasSkills = (s) => (s.skills || []).some((g) => g.gems?.length);
+    const defTree = trees[prof.passives?.active || 0] || trees[0];
+    const defEq = eqs[prof.equipment?.active || 0] || eqs[0];
+    const defStep = [...steps].reverse().find(hasSkills) || steps[0];
+    const count = Math.max(trees.length, eqs.length, steps.length);
+    const namer = trees.length === count ? trees : eqs.length === count ? eqs : steps;
+    if (!className || pi === d.activeProfile) { ascName = POE2_ASC_NAME[prof.ascendancy] || ''; className = (prof.ascendancy || '').replace(/\d+\w?$/, ''); level = prof.level || 1; }
+    for (let i = 0; i < count; i++) {
+      const name = (namer[i].name || prof.name).trim();
+      const tree = trees.length === count ? trees[i] : pairWith(trees, name, i, count, defTree);
+      const eq = eqs.length === count ? eqs[i] : pairWith(eqs, name, i, count, defEq);
+      const step = steps.length === count && hasSkills(steps[i]) ? steps[i] : pairWith(steps, name, i, count, defStep, hasSkills);
+      if (!tree) continue;
+      const n = specs.length + 1;
+      const title = `${count > 1 || name !== prof.name ? `${prof.name} · ${name}` : prof.name} {${n}}`;
+      if (pi === d.activeProfile && tree === defTree && (eq === defEq || !eq) && active === 1) active = n;
+      const where = `${prof.name} · ${name}`;
+      const jewels = Object.entries(tree.jewels || {}).map(([node, mid]) => [node, pobItem(mid, `${where} · jewel`)]).filter(([, id]) => id);
+      specs.push(poe2Spec(title, prof, tree, jewels));
+      const slots = Object.entries(eq?.items || {}).map(([slot, mid]) => {
+        const s = pobSlot(slot);
+        if (!s) { missFor(where)(`slot ${slot}`); return ''; }
+        const id = pobItem(mid, `${where} · ${s}`);
+        return id ? `<Slot name="${s}" itemId="${id}"/>` : '';
+      }).join('');
+      itemSets.push(`<ItemSet id="${n}" title="${esc(title)}" useSecondWeaponSet="false">${slots}</ItemSet>`);
+      skillSets.push(`<SkillSet id="${n}" title="${esc(title)}">\n      ${skillGroupsXml(step, data, missFor(where), esc)}\n    </SkillSet>`);
+    }
+  });
+  if (!specs.length) throw new Error('no passive trees in this maxroll build');
+  const notes = [`Built from the maxroll planner "${p.name}": https://maxroll.gg/poe2/planner/${p.id}`,
+    unmatched.length ? `\nNot translated (check the guide):\n${unmatched.map((u) => '- ' + u).join('\n')}` : '\nEverything in the planner was translated.'].join('\n');
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+  <Build targetVersion="0_1" level="${level}" viewMode="ITEMS" className="${esc(className)}" ascendClassName="${esc(ascName)}" mainSocketGroup="1" characterLevelAutoMode="false">
+    <TimelessData/>
+  </Build>
+  <Tree activeSpec="${active}">
+    ${specs.join('\n    ')}
+  </Tree>
+  <Skills activeSkillSet="${active}">
+    ${skillSets.join('\n    ')}
+  </Skills>
+  <Items activeItemSet="${active}" useSecondWeaponSet="false">
+    ${itemXml.join('\n    ')}
+    ${itemSets.join('\n    ')}
+  </Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
+  <Notes>${esc(notes)}</Notes>
+</PathOfBuilding2>`;
+  return { xml, unmatched };
 }
 
 export async function encodePob(xml) {

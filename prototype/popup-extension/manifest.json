@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "envoy PROTOTYPE: open PoE trees elsewhere",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Throwaway prototype. Finds Path of Building codes on guide pages and opens their trees in another viewer.",
   "action": {
     "default_popup": "popup.html",
