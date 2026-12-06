@@ -12,7 +12,7 @@
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "check": "tsc --noEmit",
-    "lint": "web-ext lint --source-dir .output/firefox-mv3 --self-hosted",
+    "lint": "web-ext lint --source-dir .output/firefox-mv3 --self-hosted --warnings-as-errors",
     "icons": "node scripts/make-icons.mjs"
   },
   "devDependencies": {

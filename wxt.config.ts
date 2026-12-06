@@ -11,6 +11,8 @@ export default defineConfig({
       browser === 'firefox' ? 'firefox' : 'chrome',
       mode === 'production' ? 'production' : 'development',
     ),
+  // The sources zip goes to Mozilla's reviewers with each signed release (the build is minified).
+  zip: { excludeSources: ['prototype/**', 'research/**', '.claude/**', '.github/**'] },
   hooks: {
     // Dev builds also read the local test page.
     'build:manifestGenerated': (wxt, manifest) => {

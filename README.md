@@ -4,7 +4,11 @@ Finds Path of Building codes on Path of Exile guide pages and opens their loadou
 
 Work in progress: see the build plan in issue #20.
 
-## Try it
+## Install
+
+Download the newest [release](https://github.com/fiive-dev/envoy/releases): the `.xpi` for Firefox (Add-ons and themes → cog menu → Install Add-on From File…), the Chrome zip for `chrome://extensions` → Developer mode → Load unpacked. Making a release: [docs/release.md](docs/release.md).
+
+## Try it from source
 
 ```sh
 npm install
