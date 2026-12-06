@@ -9,6 +9,7 @@ A browser extension (Firefox first, Chrome too) that finds Path of Building code
 
 WXT + TypeScript, Manifest V3 in both browsers (`manifestVersion: 3` in `wxt.config.ts`; WXT would build MV2 for Firefox otherwise). Vitest for tests. `web-ext lint` checks the Firefox build.
 
+- `src/core/`: the framework-free core (PoB codes, loadouts). No DOM, no `browser.*`, and it imports only its own files (a test enforces this), so it runs in the service worker too. Tests sit beside it and read `fixtures/`.
 - `src/manifest.ts` holds what goes in each browser's manifest. `FIREFOX_ADDON_ID` is permanent once Mozilla signs the add-on.
 - The background script must stay stateless: Firefox runs it as an event page and Chrome as a service worker (no DOM, no `DOMParser`, no `localStorage`). Keep state in `browser.storage`.
 - Release builds never name `localhost` or `127.0.0.1` (a test enforces this).

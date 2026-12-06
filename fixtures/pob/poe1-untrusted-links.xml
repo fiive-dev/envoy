@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding>
+	<Build level="1" targetVersion="3_0" className="Ranger" ascendClassName="None" mainSocketGroup="1"/>
+	<Tree activeSpec="1">
+		<Spec title="Plain http" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>http://www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
+		<Spec title="Look-alike host" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://www.pathofexile.com.evil.example/passive-skill-tree/AAAABgIA</URL></Spec>
+		<Spec title="Script" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>javascript:alert(1)//https://www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
+		<Spec title="Other page" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://www.pathofexile.com/account/view-profile/x</URL></Spec>
+		<Spec title="With login" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://user@www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
+		<Spec title="Good" treeVersion="3_30" classId="2" ascendClassId="0" nodes=""><URL>https://www.pathofexile.com/passive-skill-tree/AAAABgIA</URL></Spec>
+	</Tree>
+</PathOfBuilding>
