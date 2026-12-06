@@ -27,12 +27,13 @@ describe('found store', () => {
     await recordFinds(api, 7, finds);
     expect(badges.get(7)).toBe('1');
     expect(badges.has(8)).toBe(false);
-    expect(await findsFor(api, 7)).toEqual(finds);
+    expect(await findsFor(api, 7, 'https://example.com/g')).toEqual(finds);
+    expect(await findsFor(api, 7, 'https://elsewhere.example/')).toBeNull();
 
     await recordFinds(api, 7, { ...finds, builds: [] });
     expect(badges.get(7)).toBe('');
     await forgetTab(api, 7);
-    expect(await findsFor(api, 7)).toBeNull();
+    expect(await findsFor(api, 7, 'https://example.com/g')).toBeNull();
   });
 
   it('keeps badge text short', () => {

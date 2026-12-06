@@ -17,14 +17,18 @@ const keyFor = (tabId: number) => `found:${tabId}`;
 export const badgeText = (count: number) => (count <= 0 ? '' : count > 99 ? '99+' : String(count));
 
 export async function recordFinds(api: FoundStoreApi, tabId: number, finds: PageFinds) {
-  await api.storage.session.set({ [keyFor(tabId)]: finds });
+  // Badge first: it's what the reader sees, and must not wait on storage.
   await api.action.setBadgeText({ tabId, text: badgeText(finds.builds.length) });
   await api.action.setBadgeBackgroundColor({ tabId, color: '#8a6d2f' });
+  await api.storage.session.set({ [keyFor(tabId)]: finds });
 }
 
-export async function findsFor(api: FoundStoreApi, tabId: number): Promise<PageFinds | null> {
+/** The finds for a tab, if they belong to the page it shows now (a tab that
+ * left the guide sites keeps its old entry until it closes). */
+export async function findsFor(api: FoundStoreApi, tabId: number, tabUrl: string): Promise<PageFinds | null> {
   const got = await api.storage.session.get(keyFor(tabId));
-  return (got[keyFor(tabId)] as PageFinds | undefined) ?? null;
+  const finds = got[keyFor(tabId)] as PageFinds | undefined;
+  return finds && finds.url === tabUrl ? finds : null;
 }
 
 export const forgetTab = (api: FoundStoreApi, tabId: number) => api.storage.session.remove(keyFor(tabId));

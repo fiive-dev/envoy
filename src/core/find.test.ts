@@ -53,6 +53,11 @@ describe('findBuilds', () => {
     expect(finds.builds).toEqual([{ code: CODE_1, link: 'https://pobb.in/AbCdEf123' }]);
   });
 
+  it('keeps at most 50 builds from one page', () => {
+    const hrefs = Array.from({ length: 80 }, (_, i) => `https://pobb.in/Paste${i}xyz`);
+    expect(findBuilds(page({ hrefs })).builds).toHaveLength(50);
+  });
+
   it('ignores short base64-looking text and non-https links', () => {
     const finds = findBuilds(page({ text: 'eNotACode', hrefs: ['http://pobb.in/AbCdEf123'] }));
     expect(finds.builds).toEqual([]);

@@ -4,6 +4,9 @@
 
 import { findBuilds, type PageFinds, type PageSnapshot } from './core/find';
 
+/** Most text a scan reads from one page. */
+export const MAX_TEXT = 20_000_000;
+
 export function snapshot(doc: Document, url: string): PageSnapshot {
   const fields: string[] = [];
   doc.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>('textarea, input').forEach((el) => {
@@ -11,7 +14,18 @@ export function snapshot(doc: Document, url: string): PageSnapshot {
   });
   const hrefs: string[] = [];
   doc.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => hrefs.push(a.href));
-  return { url, title: doc.title, fields, hrefs, text: doc.documentElement.textContent ?? '' };
+  // The page's text and inline scripts (page state such as mobalytics'), not
+  // styles. Capped so a giant page can't make each scan slow.
+  const parts: string[] = [];
+  let size = 0;
+  const walker = doc.createTreeWalker(doc.documentElement, 4 /* NodeFilter.SHOW_TEXT */);
+  for (let n = walker.nextNode(); n && size < MAX_TEXT; n = walker.nextNode()) {
+    if (n.parentNode?.nodeName === 'STYLE') continue;
+    const t = n.nodeValue ?? '';
+    parts.push(t);
+    size += t.length;
+  }
+  return { url, title: doc.title, fields, hrefs, text: parts.join(' ') };
 }
 
 export interface WatchOptions {
@@ -20,28 +34,36 @@ export interface WatchOptions {
   report: (finds: PageFinds) => void;
   /** Wait this long after the last change before reading the page again. */
   delay?: number;
+  /** But never longer than this after the first change of a burst, so a page
+   * that never stops changing (ads, timers) is still read. */
+  maxWait?: number;
 }
 
 /** Reports now, then after each burst of changes. Returns a stop function. */
-export function watchPage({ doc, win, report, delay = 400 }: WatchOptions): () => void {
+export function watchPage({ doc, win, report, delay = 400, maxWait = 2000 }: WatchOptions): () => void {
   let last = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let burstStart: number | undefined;
 
   const scan = (force = false) => {
     timer = undefined;
+    burstStart = undefined;
     const finds = findBuilds(snapshot(doc, win.location.href));
     const key = JSON.stringify(finds);
     if (force || key !== last) report(finds);
     last = key;
   };
   const soon = () => {
+    const now = Date.now();
+    burstStart ??= now;
     if (timer !== undefined) clearTimeout(timer);
-    timer = setTimeout(scan, delay);
+    timer = setTimeout(scan, Math.max(0, Math.min(delay, burstStart + maxWait - now)));
   };
 
   const observer = new MutationObserver(soon);
   observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['href', 'value'] });
-  // Typing or a script setting a field's value doesn't change the DOM.
+  // Typing in a field doesn't change the DOM. (A script setting a field's
+  // value fires nothing; the next change or maxWait picks it up.)
   doc.addEventListener('input', soon, true);
   win.addEventListener('popstate', soon);
   win.addEventListener('hashchange', soon);

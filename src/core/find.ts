@@ -29,13 +29,15 @@ export interface PageFinds {
 
 // zlib output in base64 starts "eN" (level 9, what PoB writes) or "eJ"/"eF"/"eA"/"eD"
 // for other levels. Real codes run to thousands of characters.
-const CODE = /(?<![\w-])e[NJFAD][A-Za-z0-9_-]{300,}={0,2}/g;
+const CODE = /(?<![\w-])e[NJFAD][A-Za-z0-9_-]{300,2000000}={0,2}/g;
 
 // Paste sites PoB itself knows (BuildSiteTools.lua), page URLs only.
 const LINK =
   /https:\/\/(?:www\.)?(?:pobb\.in\/(?!pob\/|api\/|u\/|about|privacy|login|oauth)[\w-]{6,}|pob\.codes\/b\/[\w-]+|maxroll\.gg\/poe2?\/pob\/[\w-]+|poe\.ninja\/poe[12]\/pob\/(?!raw\/|api\/)[\w-]+|poe2?db\.tw\/pob\/(?!api\/)[\w-]+)(?![\w-])/g;
 
 const MAX_FIELD = 5_000_000;
+/** Most builds kept from one page; more than this is not a guide. */
+export const MAX_BUILDS = 50;
 
 /** A page URL without query or fragment, for comparing pages. */
 export const pageKey = (url: string) => url.split(/[?#]/)[0]!;
@@ -64,5 +66,5 @@ export function findBuilds(page: PageSnapshot): PageFinds {
   }
   for (const link of links) builds.push({ link });
 
-  return { url: page.url, title: page.title, builds };
+  return { url: page.url, title: page.title.slice(0, 300), builds: builds.slice(0, MAX_BUILDS) };
 }

@@ -52,6 +52,22 @@ describe('watchPage', () => {
     expect(reports.at(-1)!.builds).toEqual([{ link: 'https://pobb.in/SecondGuide2' }]);
   });
 
+  it('still reads a page that never stops changing', async () => {
+    vi.useFakeTimers();
+    const reports: PageFinds[] = [];
+    stop = watchPage({ doc: document, win: window, report: (f) => reports.push(f), delay: 400, maxWait: 2000 });
+    const ticker = document.createElement('span');
+    document.body.append(ticker);
+    const box = document.createElement('textarea');
+    box.value = CODE;
+    document.body.append(box);
+    for (let i = 0; i < 30; i++) {
+      ticker.textContent = String(i);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(reports.at(-1)!.builds).toEqual([{ code: CODE }]);
+  });
+
   it('reads the page once per burst of changes', async () => {
     vi.useFakeTimers();
     const reports = watch();
