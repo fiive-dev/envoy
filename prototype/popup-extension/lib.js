@@ -10,6 +10,22 @@ async function inflate(code) {
 
 // For viewers that show only the active loadout (poe.ninja, poedb): the same build with stage i
 // (0-based) active, plus the item and skill sets that share its {n} tag.
+// Identifies the extension's uploads so a site can spot or rate-limit them (fiive-dev/envoy#11).
+export const CLIENT = `envoy/${(globalThis.browser ?? globalThis.chrome)?.runtime?.getManifest?.().version || 'dev'}`;
+
+const escXml = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+// Adds a credit line naming the page the build came from to the build's Notes, once (fiive-dev/envoy#11).
+export async function withCredit(code, source, encode) {
+  let xml = await inflate(code);
+  const line = `Shared via envoy from ${source}`;
+  if (!source || xml.includes(escXml(line))) return code;
+  if (/<Notes\s*\/>/.test(xml)) xml = xml.replace(/<Notes\s*\/>/, `<Notes>${escXml(line)}</Notes>`);
+  else if (/<\/Notes>/.test(xml)) xml = xml.replace(/<\/Notes>/, `\n\n${escXml(line)}</Notes>`);
+  else xml = xml.replace(/<\/(PathOfBuilding2?)>\s*$/, `<Notes>${escXml(line)}</Notes>\n</$1>`);
+  return encode(xml);
+}
+
 export async function withActiveStage(code, i, encode) {
   let xml = await inflate(code);
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
@@ -136,7 +152,7 @@ export async function upload(viewer, code, game) {
   const p = VIEWERS[viewer].post(game);
   let res;
   try {
-    res = await fetch(p.url, { method: 'POST', body: p.field + code, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    res = await fetch(p.url, { method: 'POST', body: p.field + code, headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Client': CLIENT } });
   } catch (e) {
     throw new UploadError(viewer, 'could not be reached', { url: p.url, reply: e.message });
   }

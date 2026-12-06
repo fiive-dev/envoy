@@ -1,6 +1,6 @@
 // PROTOTYPE: the popup (layout B, chosen by fiive 2026-12-05): pick a viewer and a stage, one big button.
 import { loadProfile, toPobXml, toPobBuild, encodePob } from './maxroll.js';
-import { withActiveStage, decodePob, fetchCode, VIEWERS, stageLink, viewerForLink, upload, openTab, scanActiveTab } from './lib.js';
+import { withCredit, withActiveStage, decodePob, fetchCode, VIEWERS, stageLink, viewerForLink, upload, openTab, scanActiveTab } from './lib.js';
 
 const params = new URLSearchParams(location.search);
 const VERSION = (globalThis.browser ?? globalThis.chrome)?.runtime?.getManifest?.().version || '?';
@@ -72,7 +72,8 @@ async function go() {
       const key = VIEWERS[v].oneStage && !(s.active && b.links[v]) ? `${v}#${state.selected.stage}` : v;
       if (!b.links[key]) {
         state.busy = `Uploading to ${VIEWERS[v].name}…`; state.toast = null; state.failure = null; render();
-        const code = VIEWERS[v].oneStage ? await withActiveStage(b.code, state.selected.stage, encodePob) : b.code;
+        let code = VIEWERS[v].oneStage ? await withActiveStage(b.code, state.selected.stage, encodePob) : b.code;
+        code = await withCredit(code, state.scan?.pageUrl, encodePob);
         b.links[key] = await upload(v, code, b.decoded.game);
         state.toast = `Uploaded: ${b.links[key]}`;
       }
@@ -140,7 +141,7 @@ function body() {
       ${x.upload ? `<div class="muted">${x.oneStage ? `${esc(x.name)} shows one stage, so this stage is uploaded as the active one.` : `${esc(x.name)} gets the whole build, with every stage.`}</div>` : ''}</div>
     ${b.unmatched?.length ? `<details class="unmatched"><summary>${b.unmatched.length} thing${b.unmatched.length > 1 ? 's' : ''} not matched, listed in the build's Notes</summary><ul>${b.unmatched.map((u) => `<li>${esc(u)}</li>`).join('')}</ul></details>` : b.unmatched ? `<div class="muted">Everything in the planner was translated.</div>` : ''}
     <button class="primary" id="go" ${ok ? '' : 'disabled'}>${esc(label)}</button>
-    ${x.upload && !b.links[state.viewer] ? `<div class="muted">Uploading makes a public page anyone with the link can see.</div>` : ''}`;
+    ${x.upload && !b.links[state.viewer] ? `<div class="muted">Uploading makes a public page anyone with the link can see. Its notes credit this page.</div>` : ''}`;
 }
 
 function render() {
