@@ -1,6 +1,11 @@
 import { forgetTab, recordFinds } from '../src/found-store';
 import { codeBehind, pruneCodes } from '../src/code-fetcher';
-import { isCodeBehindMessage, isFoundMessage } from '../src/messages';
+import { isCodeBehindMessage, isFoundMessage, isUploadMessage } from '../src/messages';
+import { uploadToPobbin } from '../src/uploader';
+
+/** A message from one of the extension's own pages (the popup), not a content script. */
+const fromOwnPage = (sender: { id?: string; url?: string }) =>
+  sender.id === browser.runtime.id && !!sender.url?.startsWith(browser.runtime.getURL('/'));
 
 export default defineBackground(() => {
   // Stateless on purpose: Firefox runs this as an event page and Chrome as a
@@ -15,7 +20,7 @@ export default defineBackground(() => {
   });
   browser.runtime.onMessage.addListener((message, sender) => {
     // Only the extension's own pages (the popup) ask for codes.
-    if (isCodeBehindMessage(message) && sender.id === browser.runtime.id && !sender.tab) {
+    if (isCodeBehindMessage(message) && fromOwnPage(sender)) {
       return codeBehind(message.link, {
         fetch: (url, init) => fetch(url, init),
         storage: browser.storage.local,
@@ -25,6 +30,15 @@ export default defineBackground(() => {
     }
   });
   const prune = () => { pruneCodes(browser.storage.local, Date.now()).catch(() => {}); };
+  browser.runtime.onMessage.addListener((message, sender) => {
+    // Uploads come only from the extension's own pages, after a click there.
+    if (isUploadMessage(message) && fromOwnPage(sender)) {
+      return uploadToPobbin(
+        { code: message.code, creditPage: message.creditPage },
+        { fetch: (url, init) => fetch(url, init), storage: browser.storage.local, client: `envoy/${browser.runtime.getManifest().version}` },
+      );
+    }
+  });
   browser.runtime.onStartup.addListener(prune);
   browser.runtime.onInstalled.addListener(prune);
   browser.tabs.onRemoved.addListener((tabId) => { forgetTab(browser, tabId).catch(() => {}); });

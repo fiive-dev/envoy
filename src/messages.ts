@@ -19,3 +19,15 @@ export interface CodeBehindMessage {
 export const isCodeBehindMessage = (m: unknown): m is CodeBehindMessage =>
   typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'code-behind' &&
   typeof (m as { link?: unknown }).link === 'string';
+
+/** Popup → background: upload this build to pobb.in (only ever on a click). */
+export interface UploadMessage {
+  type: 'upload';
+  code: string;
+  creditPage?: string;
+}
+
+export const isUploadMessage = (m: unknown): m is UploadMessage =>
+  typeof m === 'object' && m !== null && (m as { type?: unknown }).type === 'upload' &&
+  typeof (m as { code?: unknown }).code === 'string' &&
+  ['string', 'undefined'].includes(typeof (m as { creditPage?: unknown }).creditPage);

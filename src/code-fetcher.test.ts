@@ -147,4 +147,11 @@ describe('sources', () => {
     await pruneCodes({ get: async () => ({ 'code:a': { at: 0 }, 'code:b': { at: CODE_TTL }, other: 1 }), remove }, CODE_TTL + 1);
     expect(remove).toHaveBeenCalledWith(['code:a']);
   });
+
+  it('keeps only the newest 100 upload links', async () => {
+    const remove = vi.fn(async (_keys: string[]) => {});
+    const uploads = Object.fromEntries(Array.from({ length: 102 }, (_, i) => [`upload:pobbin:${i}`, { at: i }]));
+    await pruneCodes({ get: async () => uploads, remove }, 0);
+    expect(remove).toHaveBeenCalledWith(['upload:pobbin:1', 'upload:pobbin:0']);
+  });
 });

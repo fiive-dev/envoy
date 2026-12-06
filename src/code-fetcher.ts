@@ -96,12 +96,18 @@ export function codeBehind(link: string, deps: FetcherDeps): Promise<Fetched> {
   return job;
 }
 
-/** Drops cached codes past their time, and the oldest past MAX_CACHED. */
+/** Drops cached codes past their time, and the oldest past MAX_CACHED;
+ * keeps the newest MAX_CACHED upload links (they don't expire). */
 export async function pruneCodes(storage: Pick<FetcherDeps['storage'], 'get' | 'remove'>, now: number) {
-  const entries = Object.entries(await storage.get(null))
-    .filter(([k]) => k.startsWith('code:'))
-    .map(([k, v]) => [k, (v as Cached)?.at ?? 0] as const)
-    .sort((a, b) => b[1] - a[1]);
-  const old = entries.filter(([, at], i) => i >= MAX_CACHED || now - at >= CODE_TTL).map(([k]) => k);
+  const all = Object.entries(await storage.get(null));
+  const newest = (prefix: string) =>
+    all
+      .filter(([k]) => k.startsWith(prefix))
+      .map(([k, v]) => [k, (v as { at?: number })?.at ?? 0] as const)
+      .sort((a, b) => b[1] - a[1]);
+  const old = [
+    ...newest('code:').filter(([, at], i) => i >= MAX_CACHED || now - at >= CODE_TTL),
+    ...newest('upload:').filter((_, i) => i >= MAX_CACHED),
+  ].map(([k]) => k);
   if (old.length) await storage.remove(old);
 }

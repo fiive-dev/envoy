@@ -1,6 +1,7 @@
 import { findsFor } from '../../src/found-store';
 import type { Fetched } from '../../src/code-fetcher';
-import type { CodeBehindMessage } from '../../src/messages';
+import type { CodeBehindMessage, UploadMessage } from '../../src/messages';
+import { cachedUpload, type Uploaded } from '../../src/uploader';
 import { createPopup } from '../../src/popup-controller';
 import { render } from '../../src/popup-view';
 
@@ -15,15 +16,23 @@ const popup = createPopup(
       return tab?.id !== undefined && tab.url ? findsFor(browser, tab.id, tab.url) : null;
     },
     codeBehind: (link) => browser.runtime.sendMessage({ type: 'code-behind', link } satisfies CodeBehindMessage) as Promise<Fetched | null>,
+    upload: (req) => browser.runtime.sendMessage({ type: 'upload', ...req } satisfies UploadMessage) as Promise<Uploaded | null>,
+    uploadedLink: (req) => cachedUpload(req, browser.storage.local),
     getLocal: async (key) => (await browser.storage.local.get(key))[key],
     setLocal: (key, value) => browser.storage.local.set({ [key]: value }),
     openTab: async (url) => { await browser.tabs.create({ url }); },
     close: () => window.close(),
   },
-  (state) => render(root, state, { choose: (c) => popup.choose(c), go: () => void popup.go() }),
+  (state) => render(root, state, handlers),
 );
+const handlers = {
+  choose: (c: Parameters<typeof popup.choose>[0]) => popup.choose(c),
+  go: () => void popup.go(),
+  setCredit: (on: boolean) => void popup.setCredit(on),
+  copy: (text: string) => navigator.clipboard.writeText(text),
+};
 
 popup.start().catch((e) => {
   popup.state.error = `Something went wrong: ${e instanceof Error ? e.message : String(e)}`;
-  render(root, popup.state, { choose: (c) => popup.choose(c), go: () => void popup.go() });
+  render(root, popup.state, handlers);
 });

@@ -5,8 +5,9 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readCode, readBuildXml, type BuildContent } from './core/build';
 import { actionFor, settle, type PopupBuild } from './popup-model';
 import { render, type ViewState } from './popup-view';
-import { createPopup, LAST_VIEWER, type PopupDeps } from './popup-controller';
+import { createPopup, CREDIT, LAST_VIEWER, type PopupDeps } from './popup-controller';
 import type { Fetched } from './code-fetcher';
+import { cachedUpload, uploadToPobbin } from './uploader';
 
 const fixture = (name: string) => readFileSync(join(__dirname, '../fixtures/pob', name), 'utf8');
 let poe1: BuildContent;
@@ -25,7 +26,7 @@ function shown(s: Partial<ViewState>) {
   const root = document.createElement('main');
   const builds = s.builds ?? [];
   const choice = settle(builds, {}, undefined);
-  render(root, { pageTitle: '', builds, choice, action: choice && actionFor(builds, choice), ...s }, { choose: vi.fn(), go: vi.fn() });
+  render(root, { pageTitle: '', pageUrl: '', credit: true, builds, choice, action: choice && actionFor(builds, choice), ...s }, { choose: vi.fn(), go: vi.fn(), setCredit: vi.fn(), copy: vi.fn() });
   return root;
 }
 
@@ -108,6 +109,8 @@ describe('popup controller', () => {
     const deps: PopupDeps = {
       finds: async () => ({ url: 'https://example.com/g', title: 'Guide', builds: [{ code: CODE1 }] }),
       codeBehind: async () => null,
+      upload: async () => null,
+      uploadedLink: async () => null,
       getLocal: async (k) => local.get(k),
       setLocal: async (k, v) => { local.set(k, v); },
       openTab: async (url) => { opened.push(url); },
@@ -183,5 +186,101 @@ describe('popup controller', () => {
     popup.choose({ viewer: 'official' });
     await Promise.all([popup.go(), popup.go()]);
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe('popup uploads', () => {
+  const CODE1 = fixture('poe1-three-loadouts.code').trim();
+  const page = { url: 'https://www.poe-vault.com/poe1/arc', title: 'Guide' };
+
+  function setup(over: Partial<PopupDeps> = {}) {
+    const local = new Map<string, unknown>();
+    const opened: string[] = [];
+    const uploads: unknown[] = [];
+    const deps: PopupDeps = {
+      finds: async () => ({ ...page, builds: [{ code: CODE1 }] }),
+      codeBehind: async () => null,
+      upload: async (req) => { uploads.push(req); return { ok: true, link: 'https://pobb.in/New123456' }; },
+      uploadedLink: async () => null,
+      getLocal: async (k) => local.get(k),
+      setLocal: async (k, v) => { local.set(k, v); },
+      openTab: async (url) => { opened.push(url); },
+      close: () => {},
+      ...over,
+    };
+    return { deps, opened, uploads, local };
+  }
+
+  it('[#26 E1] uploads a build read off the page and opens the returned link', async () => {
+    const { deps, opened, uploads } = setup();
+    const popup = createPopup(deps, () => {});
+    await popup.start();
+    expect(popup.state.action).toMatchObject({ upload: true, label: 'Upload to pobb.in & open' });
+    await popup.go();
+    expect(uploads).toEqual([{ code: CODE1, creditPage: page.url }]);
+    expect(opened).toEqual(['https://pobb.in/New123456']);
+  });
+
+  it('[#26 E3] sends no credit page once the credit is switched off, and remembers that', async () => {
+    const { deps, uploads, local } = setup();
+    const popup = createPopup(deps, () => {});
+    await popup.start();
+    await popup.setCredit(false);
+    await popup.go();
+    expect(uploads).toEqual([{ code: CODE1, creditPage: undefined }]);
+    expect(local.get(CREDIT)).toBe(false);
+  });
+
+  it('[#26 E4] opens a build that came from pobb.in without uploading', async () => {
+    const { deps, opened, uploads } = setup({
+      finds: async () => ({ ...page, builds: [{ link: 'https://pobb.in/Old123456' }] }),
+      codeBehind: async () => ({ ok: true, code: CODE1, codeSource: 'https://pobb.in/Old123456' }),
+    });
+    const popup = createPopup(deps, () => {});
+    await popup.start();
+    await popup.go();
+    expect(uploads).toEqual([]);
+    expect(opened).toEqual(['https://pobb.in/Old123456']);
+  });
+
+  it('[#26 E5] a reopened popup shows the link from an upload that finished after it closed', async () => {
+    // The background's upload saves its result; the next popup reads it back the same way main.ts does.
+    const store = new Map<string, unknown>();
+    const storage = {
+      get: async (k: string) => (store.has(k) ? { [k]: store.get(k) } : {}),
+      set: async (items: Record<string, unknown>) => { for (const [k, v] of Object.entries(items)) store.set(k, v); },
+    };
+    const background = { fetch: async () => new Response('Done12345'), storage, client: 'envoy/test' };
+    let closedPopupsUpload!: Promise<unknown>;
+    const first = setup({ upload: (req) => (closedPopupsUpload = uploadToPobbin(req, background)) as never });
+    const closed = createPopup(first.deps, () => {});
+    await closed.start();
+    void closed.go(); // the popup closes before the reply comes back
+    await closedPopupsUpload;
+
+    const { deps } = setup({ uploadedLink: (req) => cachedUpload(req, storage) });
+    const reopened = createPopup(deps, () => {});
+    await reopened.start();
+    expect(reopened.state.action).toMatchObject({ label: 'Open in pobb.in', href: 'https://pobb.in/Done12345', upload: false });
+  });
+
+  it('[#26 E6] shows a failed upload in full, with copy buttons, and opens nothing', async () => {
+    const { deps, opened } = setup({
+      upload: async () => ({ ok: false, reason: 'pobb.in refused the upload (413)', status: 413, reply: 'too big', sentTo: 'https://pobb.in/pob/' }),
+    });
+    const popup = createPopup(deps, () => {});
+    await popup.start();
+    await popup.go();
+    expect(opened).toEqual([]);
+    const copy = vi.fn(async () => {});
+    const root = document.createElement('main');
+    render(root, popup.state, { choose: vi.fn(), go: vi.fn(), setCredit: vi.fn(), copy });
+    const panel = root.querySelector('.failure')!;
+    expect(panel.textContent).toContain('pobb.in refused the upload (413)');
+    expect(panel.querySelector('pre')!.textContent).toContain('Reply: too big');
+    const [details, code] = panel.querySelectorAll('button');
+    details!.click();
+    code!.click();
+    expect(copy.mock.calls.map((c) => (c as unknown[])[0])).toEqual([popup.state.failure!.details, CODE1]);
   });
 });
