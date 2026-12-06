@@ -8,7 +8,7 @@ async function inflate(code) {
   return new Response(ds.readable).text();
 }
 
-// For viewers that show only the active loadout (poe.ninja, poedb): the same build with stage i
+// For viewers that show only the active loadout (poe.ninja, poedb): the same build with loadout i
 // (0-based) active, plus the item and skill sets that share its {n} tag.
 // Identifies the extension's uploads so a site can spot or rate-limit them (fiive-dev/envoy#11).
 export const CLIENT = `envoy/${(globalThis.browser ?? globalThis.chrome)?.runtime?.getManifest?.().version || 'dev'}`;
@@ -26,7 +26,7 @@ export async function withCredit(code, source, encode) {
   return encode(xml);
 }
 
-export async function withActiveStage(code, i, encode) {
+export async function withActiveLoadout(code, i, encode) {
   let xml = await inflate(code);
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   const spec = doc.querySelectorAll('Tree > Spec')[i];
@@ -54,7 +54,7 @@ export async function decodePob(code) {
   const game = root.tagName === 'PathOfBuilding2' ? 'PoE2' : 'PoE1';
   const tree = doc.querySelector('Tree');
   const active = Number(tree?.getAttribute('activeSpec') || 1);
-  const stages = [...doc.querySelectorAll('Tree > Spec')].map((s, i) => {
+  const loadouts = [...doc.querySelectorAll('Tree > Spec')].map((s, i) => {
     const official = (s.querySelector('URL')?.textContent || '').trim();
     const nodes = (s.getAttribute('nodes') || '').split(',').filter(Boolean).length;
     return {
@@ -75,7 +75,7 @@ export async function decodePob(code) {
     className: build?.getAttribute('className') || '',
     ascendancy: build?.getAttribute('ascendClassName') || '',
     level: build?.getAttribute('level') || '',
-    stages,
+    loadouts,
   };
 }
 
@@ -104,7 +104,7 @@ export async function fetchCode(link) {
   return code;
 }
 
-// Viewers. Upload sites take the whole build (every stage); link viewers open one stage.
+// Viewers. Upload sites take the whole build (every loadout); link viewers open one loadout.
 // Upload details mirror Path of Building's own exporter (src/Modules/BuildSiteTools.lua):
 // POST postFields + code, and the link is linkPrefix + the response body.
 const poe1 = (s) => s.game === 'PoE1';
@@ -113,20 +113,20 @@ export const VIEWERS = {
                 post: () => ({ url: 'https://pobb.in/pob/', field: '', prefix: 'https://pobb.in/' }) },
   pobcodes:   { name: 'pob.codes', upload: true, supports: poe1, host: /pob\.codes/,
                 post: () => ({ url: 'https://api.pob.codes/pob/plain', field: '', prefix: 'https://pob.codes/b/' }) },
-  poeninja:   { name: 'poe.ninja', upload: true, oneStage: true, supports: () => true, host: /poe\.ninja/,
+  poeninja:   { name: 'poe.ninja', upload: true, oneLoadout: true, supports: () => true, host: /poe\.ninja/,
                 post: (g) => ({ url: `https://poe.ninja/${g === 'PoE2' ? 'poe2' : 'poe1'}/pob/api/upload`, field: 'code=', prefix: '' }) },
   maxroll:    { name: 'maxroll', upload: true, supports: () => true, host: /maxroll\.gg/,
                 post: (g) => ({ url: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/api/pob`, field: 'pobCode=', prefix: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/pob/` }) },
-  poedbbuild: { name: 'poedb (build page)', upload: true, oneStage: true, supports: poe1, host: /poedb\.tw\/pob/,
+  poedbbuild: { name: 'poedb (build page)', upload: true, oneLoadout: true, supports: poe1, host: /poedb\.tw\/pob/,
                 post: () => ({ url: 'https://poedb.tw/pob/api/gen', field: '', prefix: '' }) },
   poeplanner: { name: 'poeplanner', upload: false, supports: (s) => !!s.official },
   poedb:      { name: 'poedb (tree)', upload: false, supports: (s) => !!s.official },
   official:   { name: 'Official tree', upload: false, supports: (s) => !!s.official },
 };
 
-export function stageLink(viewer, stage) {
-  const code = stage.official.split('/').pop();
-  if (viewer === 'official') return stage.official;
+export function loadoutLink(viewer, loadout) {
+  const code = loadout.official.split('/').pop();
+  if (viewer === 'official') return loadout.official;
   // Both open the official tree code directly (checked 2026-12-06).
   if (viewer === 'poeplanner') return 'https://poeplanner.com/' + code;
   if (viewer === 'poedb') return 'https://poedb.tw/us/passive-skill-tree/' + code;

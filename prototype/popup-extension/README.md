@@ -2,7 +2,7 @@
 
 Throwaway code for the map ticket "Prototype the toolbar button and popup" (fiive-dev/envoy#9). No build step, no tests.
 
-**Question it answers:** does "find a PoB code on the page, list its stages, open them in another viewer" work end to end? fiive picked layout B (pick a viewer and a stage, one big button) on 2026-12-05; the other two layouts are in the git history.
+**Question it answers:** does "find a PoB code on the page, list its loadouts, open them in another viewer" work end to end? fiive picked layout B (pick a viewer and a loadout, one big button) on 2026-12-05; the other two layouts are in the git history.
 
 Open **State** at the bottom of the popup to see what it found.
 
@@ -10,7 +10,7 @@ Open **State** at the bottom of the popup to see what it found.
 
 - Runs on pobb.in, pob.codes, poe.ninja, maxroll, mobalytics, poe-vault, poedb (and localhost for testing).
 - Finds PoB codes in fields and inline page data, and links to pobb.in, pob.codes, maxroll PoB pages and poe.ninja PoB pages; fetches the code behind each link. The badge shows how many it found.
-- **One stage, from a link (PoE1):** official tree (the link stored in each PoB tree spec), poeplanner (`poeplanner.com/<code>`) and poedb (`poedb.tw/us/passive-skill-tree/<code>`).
+- **One loadout, from a link (PoE1):** official tree (the link stored in each PoB tree spec), poeplanner (`poeplanner.com/<code>`) and poedb (`poedb.tw/us/passive-skill-tree/<code>`).
 - **Whole build, by upload:** pobb.in, pob.codes (PoE1), poe.ninja, maxroll and poedb's build page (PoE1). Each **uploads only on your click**, the way Path of Building's own exporter does (`src/Modules/BuildSiteTools.lua`), and reuses the site's link when the code came from that site. Uploaded pages are public to anyone with the link. Only pobb.in's upload has been tried live; the others were tested against stubbed replies.
 - The viewer you pick is remembered for next time.
 
