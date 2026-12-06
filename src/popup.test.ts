@@ -5,6 +5,8 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readCode, readBuildXml, type BuildContent } from './core/build';
 import { actionFor, settle, type PopupBuild } from './popup-model';
 import { render, type ViewState } from './popup-view';
+import { createPopup, LAST_VIEWER, type PopupDeps } from './popup-controller';
+import type { Fetched } from './code-fetcher';
 
 const fixture = (name: string) => readFileSync(join(__dirname, '../fixtures/pob', name), 'utf8');
 let poe1: BuildContent;
@@ -93,5 +95,93 @@ describe('popup', () => {
     expect(actionFor(builds, settle(builds, {}, undefined)!)).toEqual({ label: 'Open in pobb.in', href: 'https://pobb.in/AbCdEf123', upload: false });
     const fresh = [ready(poe2, 'https://maxroll.gg/poe2/pob/x')];
     expect(actionFor(fresh, settle(fresh, {}, undefined)!)).toMatchObject({ upload: true, href: null });
+  });
+});
+
+describe('popup controller', () => {
+  const CODE1 = fixture('poe1-three-loadouts.code').trim();
+  const CODE2 = fixture('poe2-two-loadouts.code').trim();
+
+  function fakeDeps(over: Partial<PopupDeps> = {}) {
+    const local = new Map<string, unknown>();
+    const opened: string[] = [];
+    const deps: PopupDeps = {
+      finds: async () => ({ url: 'https://example.com/g', title: 'Guide', builds: [{ code: CODE1 }] }),
+      codeBehind: async () => null,
+      getLocal: async (k) => local.get(k),
+      setLocal: async (k, v) => { local.set(k, v); },
+      openTab: async (url) => { opened.push(url); },
+      close: () => {},
+      ...over,
+    };
+    return { deps, local, opened };
+  }
+
+  it('[#25 E6] remembers the viewer used, and preselects it next time', async () => {
+    const { deps, local, opened } = fakeDeps();
+    const first = createPopup(deps, () => {});
+    await first.start();
+    expect(first.state.choice!.viewer).toBe('pobbin');
+    first.choose({ viewer: 'poeplanner' });
+    await first.go();
+    expect(local.get(LAST_VIEWER)).toBe('poeplanner');
+    expect(opened).toEqual(['https://poeplanner.com/AAAABgMCAAAEZYxL1LdTuxhW']);
+
+    const second = createPopup(deps, () => {});
+    await second.start();
+    expect(second.state.choice!.viewer).toBe('poeplanner');
+  });
+
+  it('[#25 E7] a popup reopened while a link is still fetching shows the finished result', async () => {
+    // The background shares one fetch per link and caches it (#24); here, both popups wait on it.
+    let finish!: (f: Fetched) => void;
+    const fetching = new Promise<Fetched>((r) => { finish = r; });
+    const { deps } = fakeDeps({
+      finds: async () => ({ url: 'https://example.com/g', title: 'Guide', builds: [{ link: 'https://pobb.in/Slow12345' }] }),
+      codeBehind: () => fetching,
+    });
+    const closed = createPopup(deps, () => {});
+    void closed.start(); // closed before the fetch finished
+    const reopened = createPopup(deps, () => {});
+    const started = reopened.start();
+    await vi.waitFor(() => expect(reopened.state.builds[0]?.state).toBe('loading'));
+    finish({ ok: true, code: CODE2, codeSource: 'https://pobb.in/Slow12345' });
+    await started;
+    expect(reopened.state.builds[0]).toMatchObject({ state: 'ready', codeSource: 'https://pobb.in/Slow12345' });
+    expect(reopened.state.action).toMatchObject({ href: 'https://pobb.in/Slow12345' });
+  });
+
+  it('keeps the build on screen while an earlier one finishes loading', async () => {
+    let finish!: (f: Fetched) => void;
+    const { deps } = fakeDeps({
+      finds: async () => ({ url: 'https://example.com/g', title: 'Guide', builds: [{ link: 'https://pobb.in/Later1234' }, { code: CODE1 }] }),
+      codeBehind: () => new Promise((r) => { finish = r; }),
+    });
+    const popup = createPopup(deps, () => {});
+    const started = popup.start();
+    await vi.waitFor(() => expect(popup.state.choice?.build).toBe(1));
+    finish({ ok: true, code: CODE2, codeSource: 'https://pobb.in/Later1234' });
+    await started;
+    expect(popup.state.choice!.build).toBe(1);
+  });
+
+  it('keeps the viewer the user picked when a loadout can\'t use it for a moment', async () => {
+    const { deps } = fakeDeps({ finds: async () => ({ url: 'u', title: '', builds: [{ code: CODE1 }, { code: CODE2 }] }) });
+    const popup = createPopup(deps, () => {});
+    await popup.start();
+    popup.choose({ viewer: 'official' });
+    popup.choose({ build: 1 });
+    expect(popup.state.choice!.viewer).toBe('pobbin');
+    popup.choose({ build: 0 });
+    expect(popup.state.choice!.viewer).toBe('official');
+  });
+
+  it('opens one tab on a double click', async () => {
+    const { deps, opened } = fakeDeps();
+    const popup = createPopup(deps, () => {});
+    await popup.start();
+    popup.choose({ viewer: 'official' });
+    await Promise.all([popup.go(), popup.go()]);
+    expect(opened).toHaveLength(1);
   });
 });

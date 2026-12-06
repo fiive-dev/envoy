@@ -24,8 +24,9 @@ export interface Action {
   note?: string;
 }
 
+/** Builds that can be shown: read, with at least one loadout. */
 export const ready = (builds: PopupBuild[]) =>
-  builds.flatMap((b, i) => (b.state === 'ready' ? [{ b, i }] : []));
+  builds.flatMap((b, i) => (b.state === 'ready' && b.build.loadouts.length ? [{ b, i }] : []));
 
 /** Picks a valid choice: keeps what it can, else the active loadout and the last viewer used. */
 export function settle(builds: PopupBuild[], choice: Partial<Choice>, lastViewer: string | undefined): Choice | null {
@@ -34,7 +35,6 @@ export function settle(builds: PopupBuild[], choice: Partial<Choice>, lastViewer
   const build = usable.some((u) => u.i === choice.build) ? choice.build! : usable[0]!.i;
   const b = builds[build] as Extract<PopupBuild, { state: 'ready' }>;
   const loadouts = b.build.loadouts;
-  if (!loadouts.length) return null;
   const loadout =
     choice.loadout !== undefined && choice.loadout < loadouts.length
       ? choice.loadout

@@ -2,7 +2,7 @@
 // (textContent, option labels), never as HTML.
 
 import { GUIDE_SITE_NAMES } from './sites';
-import type { Action, Choice, PopupBuild } from './popup-model';
+import type { Choice, PopupBuild } from './popup-model';
 import { viewersFor, viewerById } from './viewers';
 
 type Attrs = Record<string, string | boolean | undefined>;
@@ -21,14 +21,8 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   return el;
 }
 
-export interface ViewState {
-  pageTitle: string;
-  builds: PopupBuild[];
-  choice: Choice | null;
-  action: Action | null;
-  busy?: string;
-  error?: string;
-}
+export type { PopupState as ViewState } from './popup-controller';
+import type { PopupState as ViewState } from './popup-controller';
 
 export interface Handlers {
   choose(change: Partial<Choice>): void;
