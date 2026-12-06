@@ -3,7 +3,7 @@
   const api = globalThis.browser ?? globalThis.chrome;
   // zlib output in base64 starts "eN" (best compression, what PoB writes) or "eJ" (default).
   const CODE = /e[NJ][A-Za-z0-9_\-+\/]{300,}={0,2}/g;
-  const LINK = /https?:\/\/(?:www\.)?(?:pobb\.in\/(?!pob\/|api\/|u\/|about|privacy)[\w-]{6,}|pob\.codes\/b\/[\w-]+|maxroll\.gg\/poe2?\/pob\/[\w-]+|poe\.ninja\/poe[12]\/pob\/(?!raw|api)[\w-]+)/g;
+  const LINK = /https?:\/\/(?:www\.)?(?:pobb\.in\/(?!pob\/|api\/|u\/|about|privacy)[\w-]{6,}|pob\.codes\/b\/[\w-]+|maxroll\.gg\/poe2?\/pob\/[\w-]+|poe\.ninja\/poe[12]\/pob\/(?!raw|api)[\w-]+|poedb\.tw\/pob\/(?!api)[\w-]+)/g;
 
   function scan() {
     const codes = new Set();

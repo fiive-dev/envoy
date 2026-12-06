@@ -45,6 +45,7 @@ export function rawUrlFor(link) {
   if ((m = link.match(/pob\.codes\/b\/([\w-]+)/))) return { url: `https://api.pob.codes/${m[1]}/raw`, kind: 'text' };
   if ((m = link.match(/maxroll\.gg\/(poe2?)\/pob\/([\w-]+)/))) return { url: `https://maxroll.gg/${m[1]}/api/pob/${m[2]}`, kind: 'text' };
   if ((m = link.match(/poe\.ninja\/(poe[12])\/pob\/([\w-]+)/))) return { url: `https://poe.ninja/${m[1]}/pob/raw/${m[2]}`, kind: 'text' };
+  if ((m = link.match(/poedb\.tw\/pob\/([\w-]+)/))) return { url: `https://poedb.tw/pob/${m[1]}/raw`, kind: 'text' };
   // pobb.in asks crawlers not to use /raw, so read the code off the paste page like a person would.
   if ((m = link.match(/pobb\.in\/([\w-]+)/))) return { url: `https://pobb.in/${m[1]}`, kind: 'pobbin-page' };
   return null;
@@ -63,25 +64,48 @@ export async function fetchCode(link) {
   return code;
 }
 
-// Viewers. Each says which stages it can open and how.
+// Viewers. Upload sites take the whole build (every stage); link viewers open one stage.
+// Upload details mirror Path of Building's own exporter (src/Modules/BuildSiteTools.lua):
+// POST postFields + code, and the link is linkPrefix + the response body.
+const poe1 = (s) => s.game === 'PoE1';
 export const VIEWERS = {
-  pobbin: { name: 'pobb.in', wholeBuild: true, supports: () => true },
-  poeplanner: { name: 'poeplanner', wholeBuild: false, supports: (s) => !!s.official },
-  official: { name: 'Official tree', wholeBuild: false, supports: (s) => !!s.official },
+  pobbin:     { name: 'pobb.in', upload: true, supports: () => true, host: /pobb\.in/,
+                post: () => ({ url: 'https://pobb.in/pob/', field: '', prefix: 'https://pobb.in/' }) },
+  pobcodes:   { name: 'pob.codes', upload: true, supports: poe1, host: /pob\.codes/,
+                post: () => ({ url: 'https://api.pob.codes/pob/plain', field: '', prefix: 'https://pob.codes/b/' }) },
+  poeninja:   { name: 'poe.ninja', upload: true, supports: () => true, host: /poe\.ninja/,
+                post: (g) => ({ url: `https://poe.ninja/${g === 'PoE2' ? 'poe2' : 'poe1'}/pob/api/upload`, field: 'code=', prefix: '' }) },
+  maxroll:    { name: 'maxroll', upload: true, supports: () => true, host: /maxroll\.gg/,
+                post: (g) => ({ url: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/api/pob`, field: 'pobCode=', prefix: `https://maxroll.gg/${g === 'PoE2' ? 'poe2' : 'poe'}/pob/` }) },
+  poedbbuild: { name: 'poedb (build page)', upload: true, supports: poe1, host: /poedb\.tw\/pob/,
+                post: () => ({ url: 'https://poedb.tw/pob/api/gen', field: '', prefix: '' }) },
+  poeplanner: { name: 'poeplanner', upload: false, supports: (s) => !!s.official },
+  poedb:      { name: 'poedb (tree)', upload: false, supports: (s) => !!s.official },
+  official:   { name: 'Official tree', upload: false, supports: (s) => !!s.official },
 };
 
 export function stageLink(viewer, stage) {
+  const code = stage.official.split('/').pop();
   if (viewer === 'official') return stage.official;
-  // poeplanner opens the official tree code directly at poeplanner.com/<code> (checked 2026-12-06).
-  if (viewer === 'poeplanner') return 'https://poeplanner.com/' + stage.official.split('/').pop();
+  // Both open the official tree code directly (checked 2026-12-06).
+  if (viewer === 'poeplanner') return 'https://poeplanner.com/' + code;
+  if (viewer === 'poedb') return 'https://poedb.tw/us/passive-skill-tree/' + code;
   return null;
 }
 
-export async function uploadToPobbin(code) {
-  const res = await fetch('https://pobb.in/pob/', { method: 'POST', body: code, headers: { 'Content-Type': 'text/plain' } });
+// Which upload viewer a paste link already belongs to, so we reuse it instead of uploading again.
+export function viewerForLink(link) {
+  return Object.keys(VIEWERS).find((k) => VIEWERS[k].host?.test(link)) || null;
+}
+
+export async function upload(viewer, code, game) {
+  const p = VIEWERS[viewer].post(game);
+  const res = await fetch(p.url, { method: 'POST', body: p.field + code, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
   const text = (await res.text()).trim();
-  if (!res.ok) throw new Error(`pobb.in said ${res.status}: ${text.slice(0, 80)}`);
-  return /^https?:/.test(text) ? text : `https://pobb.in/${text.replace(/^\//, '')}`;
+  if (!res.ok) throw new Error(`${VIEWERS[viewer].name} said ${res.status}: ${text.slice(0, 80)}`);
+  if (/^https?:\/\//.test(text)) return text;
+  if (!p.prefix || !/^[\w-]{3,40}$/.test(text)) throw new Error(`unexpected reply from ${VIEWERS[viewer].name}: ${text.slice(0, 80)}`);
+  return p.prefix + text;
 }
 
 export function openTab(url) {
