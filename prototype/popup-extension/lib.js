@@ -99,13 +99,28 @@ export function viewerForLink(link) {
   return Object.keys(VIEWERS).find((k) => VIEWERS[k].host?.test(link)) || null;
 }
 
+// An upload that failed, with everything needed to see why: the viewer's full reply, not a cut-off line.
+export class UploadError extends Error {
+  constructor(viewer, step, { status, url, reply }) {
+    let message = reply || '(empty reply)';
+    try { const j = JSON.parse(reply); if (j && typeof j.message === 'string') message = j.message; } catch {}
+    super(`${VIEWERS[viewer].name} ${step}: ${message}`);
+    Object.assign(this, { viewer, step, status, url, reply, reason: message });
+  }
+}
+
 export async function upload(viewer, code, game) {
   const p = VIEWERS[viewer].post(game);
-  const res = await fetch(p.url, { method: 'POST', body: p.field + code, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  let res;
+  try {
+    res = await fetch(p.url, { method: 'POST', body: p.field + code, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  } catch (e) {
+    throw new UploadError(viewer, 'could not be reached', { url: p.url, reply: e.message });
+  }
   const text = (await res.text()).trim();
-  if (!res.ok) throw new Error(`${VIEWERS[viewer].name} said ${res.status}: ${text.slice(0, 80)}`);
+  if (!res.ok) throw new UploadError(viewer, `refused the upload (${res.status})`, { status: res.status, url: p.url, reply: text });
   if (/^https?:\/\//.test(text)) return text;
-  if (!p.prefix || !/^[\w-]{3,40}$/.test(text)) throw new Error(`unexpected reply from ${VIEWERS[viewer].name}: ${text.slice(0, 80)}`);
+  if (!p.prefix || !/^[\w-]{3,40}$/.test(text)) throw new UploadError(viewer, 'sent a reply envoy does not understand', { status: res.status, url: p.url, reply: text });
   return p.prefix + text;
 }
 

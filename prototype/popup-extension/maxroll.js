@@ -71,6 +71,8 @@ function poe1Spec(title, cls, ascName, version, nodes) {
 }
 
 // One tree set per passive variant, titled "Profile · Variant {n}" so later gear and skill sets can pair by {n}.
+// pobb.in's parser (Dav1dde/pasteofexile pob/src/serde/model.rs) requires Build mainSocketGroup,
+// at least one Build child, and a Skills element; empty Items and Config match what PoB writes.
 export function toPobXml(p) {
   const d = p.data;
   const specs = [];
@@ -112,10 +114,15 @@ export function toPobXml(p) {
   const root = p.game === 'poe2' ? 'PathOfBuilding2' : 'PathOfBuilding';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <${root}>
-  <Build targetVersion="${p.game === 'poe2' ? '0_1' : '3_0'}" level="${level}" viewMode="TREE" className="${esc(className)}" ascendClassName="${esc(ascName)}"/>
+  <Build targetVersion="${p.game === 'poe2' ? '0_1' : '3_0'}" level="${level}" viewMode="TREE" className="${esc(className)}" ascendClassName="${esc(ascName)}" mainSocketGroup="1" characterLevelAutoMode="false">
+    <TimelessData/>
+  </Build>
   <Tree activeSpec="${Math.min(active, specs.length)}">
     ${specs.join('\n    ')}
   </Tree>
+  <Skills activeSkillSet="1"><SkillSet id="1"/></Skills>
+  <Items activeItemSet="1"><ItemSet id="1"/></Items>
+  <Config activeConfigSet="1"><ConfigSet id="1"/></Config>
   <Notes>Trees from the maxroll planner "${esc(p.name)}": https://maxroll.gg/${p.game}/planner/${esc(p.id)}</Notes>
 </${root}>`;
 }

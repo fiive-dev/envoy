@@ -13,3 +13,9 @@ select { font: inherit; background: #2c2723; color: inherit; border: 1px solid #
 .toast { margin-top: 8px; padding: 6px; background: #2f3a2a; border-radius: 4px; }
 #state { margin: 0 10px; color: #9c9185; }
 #state pre { white-space: pre-wrap; word-break: break-all; font-size: 10px; max-height: 160px; overflow: auto; }
+.failure { margin-top: 8px; padding: 8px; background: #3a2321; border: 1px solid #7a3b32; border-radius: 4px; }
+.failure-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; color: #ff8a7a; }
+.failure-head button { padding: 0 6px; }
+.failure-reason { margin: 4px 0; white-space: pre-wrap; word-break: break-word; max-height: 120px; overflow: auto; }
+.failure pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; max-height: 160px; overflow: auto; margin: 4px 0; }
+.failure-actions { display: flex; gap: 6px; align-items: center; margin-top: 4px; }

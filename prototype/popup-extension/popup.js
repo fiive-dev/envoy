@@ -12,6 +12,7 @@ const state = {
   selected: { build: 0, stage: 0 },
   busy: null,
   toast: null,
+  failure: null, // { title, reason, details, code } shown in the error panel
 };
 
 const el = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content; };
@@ -58,7 +59,7 @@ async function go() {
   try {
     if (VIEWERS[v].upload) {
       if (!b.links[v]) {
-        state.busy = `Uploading to ${VIEWERS[v].name}…`; state.toast = null; render();
+        state.busy = `Uploading to ${VIEWERS[v].name}…`; state.toast = null; state.failure = null; render();
         b.links[v] = await upload(v, b.code, b.decoded.game);
         state.toast = `Uploaded: ${b.links[v]}`;
       }
@@ -66,8 +67,33 @@ async function go() {
     } else {
       await openTab(stageLink(v, s));
     }
-  } catch (e) { state.toast = 'Failed: ' + e.message; }
+  } catch (e) { state.failure = describeFailure(e, b, s, v); }
   state.busy = null; render();
+}
+
+// Everything someone needs to report or fix a failed open: which viewer, which step, the full reply, and the build.
+function describeFailure(e, b, s, v) {
+  const x = VIEWERS[v];
+  const details = [
+    `Viewer: ${x.name}`,
+    `Step: ${e.step || 'open'}`,
+    e.url && `Sent to: ${e.url}`,
+    e.status && `Status: ${e.status}`,
+    `Build: ${buildLabel(b)} (${b.decoded.stages.length} stages, code ${b.code.length} chars)`,
+    `Found: ${b.from}`,
+    x.upload ? null : `Stage: ${s.title}`,
+    `Reply: ${e.reply ?? e.message}`,
+  ].filter(Boolean).join('\n');
+  return { title: `${x.name} ${e.step || 'could not open this'}`, reason: e.reason || e.message, details, code: b.code };
+}
+
+function failurePanel(f) {
+  return `<div class="failure" role="alert">
+    <div class="failure-head"><strong>${esc(f.title)}</strong><button id="fail-close" title="Dismiss">×</button></div>
+    <div class="failure-reason">${esc(f.reason)}</div>
+    <details><summary>Details</summary><pre>${esc(f.details)}</pre></details>
+    <div class="failure-actions"><button id="copy-details">Copy details</button><button id="copy-code">Copy PoB code</button><span class="muted" id="copied"></span></div>
+  </div>`;
 }
 
 const buildLabel = (b) => { const d = b.decoded; return `${b.plannerName ? b.plannerName + ' (trees only) · ' : ''}${d.ascendancy || d.className}${d.level ? ' lvl ' + d.level : ''} · ${d.game}`; };
@@ -111,6 +137,7 @@ function render() {
   document.getElementById('app').replaceChildren(el(`${html}
     ${state.busy ? `<div class="toast">${esc(state.busy)}</div>` : ''}
     ${state.toast ? `<div class="toast">${esc(state.toast)}</div>` : ''}
+    ${state.failure ? failurePanel(state.failure) : ''}
     ${state.errors.map((e) => `<div class="err muted">${esc(e)}</div>`).join('')}`));
   document.getElementById('state-json').textContent = JSON.stringify({
     viewer: state.viewer, selected: state.selected, errors: state.errors,
@@ -119,12 +146,22 @@ function render() {
   }, null, 2);
 }
 
-document.addEventListener('click', (e) => { if (e.target.id === 'go' && !e.target.disabled) go(); });
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); document.getElementById('copied').textContent = 'Copied'; }
+  catch { document.getElementById('copied').textContent = 'Copy failed; open Details and select the text'; }
+}
+
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'go' && !e.target.disabled) go();
+  if (e.target.id === 'fail-close') { state.failure = null; render(); }
+  if (e.target.id === 'copy-details') copy(`${state.failure.title}\n${state.failure.reason}\n\n${state.failure.details}`);
+  if (e.target.id === 'copy-code') copy(state.failure.code);
+});
 document.addEventListener('change', (e) => {
   if (e.target.id === 'pick-viewer') { state.viewer = e.target.value; try { localStorage.setItem('viewer', state.viewer); } catch {} }
   if (e.target.id === 'pick-stage') state.selected.stage = +e.target.value;
   if (e.target.id === 'pick-build') state.selected = { build: +e.target.value, stage: 0 };
-  state.toast = null;
+  state.toast = null; state.failure = null;
   render();
 });
 
